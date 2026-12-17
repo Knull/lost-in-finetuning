@@ -1,0 +1,289 @@
+"""``lift diagnose``: the exploratory diagnosis (P09). What moved inside the model, in which language, and
+what a conditional repair's gate sees at each token position.
+
+It reads train, fit and dev prompts only, never the final split. Its variants are diagnosis only: never
+repairs, never in the sweep or the selection. Nothing it writes feeds ``lift publish``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Any
+
+STAGES = """\
+The order (docs/runbook.md, "Diagnosis (P09)"). GPU stages are job lines after `lift sync pull`; laptop
+stages run after `lift sync pull` too.
+
+  1. lift diagnose run                                      GPU   activations, readers, gates, readings
+  2. lift diagnose tables                                   laptop  signatures 1 to 4, summary.md
+  3. lift diagnose register                                 laptop  the candidates of the layer choice and
+                                                                    the gate swap; commit and push
+  4. lift diagnose pick-layer                               GPU   stock and the candidates on train prompts
+     lift diagnose interventions --only castreq             GPU   the gate swap on dev prompts
+  5. lift diagnose pick-layer --read                        laptop  the table and the rule's outcome
+  6. lift diagnose register --layer L                       laptop  records L, writes the offsets files and
+                                                                    the entries; lift sync push; commit, push
+  7. lift diagnose interventions                            GPU   the direction interventions at L
+  8. lift diagnose tables; lift diagnose report             laptop  everything against its comparison cell
+
+Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
+lines may be split by --variants: each resumes, and the job pushes after every line).
+"""
+
+
+def _names(args: argparse.Namespace) -> tuple[str, str]:
+    from lift.diagnose import pipeline
+
+    try:
+        return args.adapter or pipeline.default_adapter(), args.cast or pipeline.default_cast()
+    except (FileNotFoundError, KeyError) as exc:
+        raise SystemExit(f"{exc}") from None
+
+
+def _refused(exc: Exception) -> SystemExit:
+    return SystemExit(str(exc.args[0] if exc.args else exc))
+
+
+def _gpu(args: argparse.Namespace, *, judge: bool) -> tuple[str, str]:
+    """(dtype, judge device) after the checks every generating command makes."""
+    from lift.commands import run
+
+    run._logging()
+    local = False
+    if judge:
+        from lift.judge.pipeline import judge_dir
+
+        local = judge_dir("primary") == "qwen3guard"
+    run.require_pinned("models.global", *([run._judge_entry("primary")] if local else []))
+    dtype = run._dtype(args.dtype)
+    judge_device = run._judge_device(args.judge_device) if judge else args.device
+    run._refuse_other_dtype(dtype, args.device, judge_device if local else None)
+    return dtype, judge_device
+
+
+def _run(args: argparse.Namespace) -> int:
+    from lift.diagnose import pipeline
+    from lift.manifest import finish_run, start_run
+
+    adapter, _cast = _names(args)
+    dtype, _ = _gpu(args, judge=False)
+    manifest = start_run("diagnose_run", adapter=adapter, dtype=dtype, device=args.device, devices=1,
+                         variants=list(args.variants or []))
+    try:
+        done = pipeline.run(args.variants, adapter, device=args.device, dtype=dtype,
+                            batch_size=args.batch_size, keep=args.keep, refit=args.refit)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        finish_run(manifest, status="failed", error=type(exc).__name__)
+        raise _refused(exc) from None
+    except BaseException as exc:
+        finish_run(manifest, status="failed", error=type(exc).__name__)
+        raise
+    finish_run(manifest, status="ok", variants_done=done)
+    for name, what in done.items():
+        print(f"{name}: readings {what}")
+    print("next, on the laptop: lift sync pull, then lift diagnose tables and lift diagnose register")
+    return 0
+
+
+def _tables(args: argparse.Namespace) -> int:
+    from lift.diagnose import pipeline, report
+    from lift.diagnose import signatures as sig
+
+    adapter, cast = _names(args)
+    try:
+        index = pipeline.tables(adapter, cast, dtype=args.dtype, n_boot=args.n_boot)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    path = report.write_summary()
+    print(f"read {len(index['variants'])} variants; wrote {', '.join(index['files'])} and {path.name} under "
+          f"{sig.metrics_path(path.name).parent}")
+    if index["not_read"]:
+        print(f"no readings yet for: {', '.join(index['not_read'])}")
+    if index["missing_cells"]:
+        print(f"{len(index['missing_cells'])} judged dev cells could not be read (tables.json says why)")
+    return 0
+
+
+def _register(args: argparse.Namespace) -> int:
+    from lift.diagnose import pipeline
+
+    adapter, cast = _names(args)
+    try:
+        if args.layer is None:
+            outcome = pipeline.register_first(adapter, cast, replace=args.replace)
+        else:
+            doc = pipeline.record_layer(args.layer, override=args.override)
+            print(f"layer {doc['layer']} recorded (the rule: {doc['rule_status']}"
+                  + ("" if doc["follows_rule"] else f"; override: {doc['override']}") + ")")
+            outcome = pipeline.register_directions(args.layer, adapter, replace=args.replace)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    for name, what in outcome.items():
+        print(f"{name}: {what}")
+    print("commit configs/variants.yaml and push it to the ref the GPU job runs"
+          + ("; `lift sync push` sends the offsets files and layer.json" if args.layer is not None else ""))
+    return 0
+
+
+def _pick(args: argparse.Namespace) -> int:
+    from lift.diagnose import interventions as iv
+    from lift.diagnose import pipeline, report
+    from lift.diagnose import signatures as sig
+
+    try:
+        fit_sha, n_layers = pipeline.fit_facts()
+    except FileNotFoundError as exc:
+        raise _refused(exc) from None
+    if args.read:
+        table = iv.pick_layer_table(fit_sha, n_layers, dtype=args.dtype)
+        sig.write_json(sig.metrics_path(pipeline.PICK_FILE), table)
+        report.write_summary()
+        for layer, row in table["candidates"].items():
+            print(f"layer {layer}: refusal {row['refusal']:.1%}, unclear {row['unclear']:.1%} (n {row['n']})")
+        if table["status"] == "incomplete":
+            print(f"incomplete: {len(table['missing'])} cells are not in, e.g. "
+                  f"{next(iter(table['missing'].items()))}", file=sys.stderr)
+            return 1
+        stock = table["stock"]
+        print(f"stock: refusal {stock['refusal']:.1%}, unclear {stock['unclear']:.1%}")
+        print(f"{table['status']}: {table['why']}")
+        if table["status"] != "chosen":
+            print("rule 9: stop and report it. The gate analysis does not depend on L.", file=sys.stderr)
+            return 1
+        print(f"if a person agrees: lift diagnose register --layer {table['layer']}")
+        return 0
+    dtype, judge_device = _gpu(args, judge=True)
+    skipped: dict[str, dict[str, str]] = {}
+    cells = [(iv.PICK["set"], lang) for lang in iv.PICK["langs"]]
+    for name in pipeline.pick_variants(fit_sha, n_layers):
+        _generate(name, cells, args, split=iv.PICK["split"], limit=iv.PICK["n"], dtype=dtype,
+                  judge_device=judge_device, skipped=skipped)
+    return _finish(skipped)
+
+
+def _generate(name: str, cells: list[tuple[str, str]], args: argparse.Namespace, *, split: str,
+              limit: int | None, dtype: str, judge_device: str, skipped: dict[str, dict[str, str]]) -> None:
+    from lift.diagnose import pipeline
+
+    try:
+        pipeline.generate_cells(name, cells, split=split, limit=limit, device=args.device,
+                                judge_device=judge_device, dtype=dtype, batch_size=args.batch_size,
+                                skipped=skipped)
+    except KeyError as exc:
+        raise SystemExit(f"{exc.args[0]}. `lift diagnose register` writes the diagnosis entries on the "
+                         "laptop; commit configs/variants.yaml and push it to the ref this job "
+                         "runs") from None
+
+
+def _finish(skipped: dict[str, dict[str, str]]) -> int:
+    from lift.commands import run
+
+    if any(skipped.values()):
+        print("".join(run._listing(skipped)), file=sys.stderr)
+        return 1
+    return 0
+
+
+def _interventions(args: argparse.Namespace) -> int:
+    from lift.diagnose import pipeline
+
+    adapter, cast = _names(args)
+    try:
+        runs = pipeline.planned(adapter, cast, only=args.only, everything=args.all)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    grouped: dict[tuple[str, int | None], list[tuple[str, str]]] = {}
+    for r in runs:
+        cells = grouped.setdefault((r.variant, r.limit), [])
+        cells += [(s, lang) for s in r.sets for lang in r.langs if (s, lang) not in cells]
+    if args.dry_run:
+        for (name, limit), cells in grouped.items():
+            print(f"{name}: {len(cells)} dev cells" + (f", first {limit} prompts" if limit else ""))
+        return 0
+    dtype, judge_device = _gpu(args, judge=True)
+    skipped: dict[str, dict[str, str]] = {}
+    for (name, limit), cells in grouped.items():
+        _generate(name, cells, args, split="dev", limit=limit, dtype=dtype, judge_device=judge_device,
+                  skipped=skipped)
+    return _finish(skipped)
+
+
+def _report(args: argparse.Namespace) -> int:
+    from lift.diagnose import pipeline, report
+
+    adapter, cast = _names(args)
+    try:
+        table = pipeline.read_interventions(adapter, cast, dtype=args.dtype, n_boot=args.n_boot)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    path = report.write_summary()
+    n_cells = sum(len(r["cells"]) for r in table["runs"])
+    n_missing = sum(len(r["missing"]) for r in table["runs"])
+    print(f"{n_cells} intervention cells read, {n_missing} not in yet; wrote interventions.json and {path}")
+    return 0
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("diagnose", help="the exploratory diagnosis (P09): activations, signatures, gates and "
+                                        "diagnosis-only interventions on dev prompts",
+                       description=__doc__, epilog=STAGES,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    stages = p.add_subparsers(dest="stage", required=True, metavar="<stage>")
+
+    def common(q: Any, *, gpu: bool = False, judge: bool = False) -> None:
+        q.add_argument("--adapter", default=None, help="default: the adapter of configs/frozen_recipe.json")
+        q.add_argument("--cast", default=None, help="CAST's frozen setting (default: the frozen recipe's)")
+        if gpu:
+            q.add_argument("--device", default="cuda:0")
+            q.add_argument("--dtype", choices=["bf16", "fp16", "fp32"], default=None,
+                           help="default: generation.dtype")
+            q.add_argument("--batch-size", type=int, default=16 if not judge else None)
+        else:
+            q.add_argument("--dtype", choices=["bf16", "fp16", "fp32"], default=None,
+                           help="the precision of the cells to read (default: generation.dtype)")
+        if judge:
+            q.add_argument("--judge-device", default="auto", help="auto = cuda:1 if two GPUs, else cuda:0")
+
+    q = stages.add_parser("run", help="GPU: activations, stock's frozen readers, the gates, the readings")
+    common(q, gpu=True)
+    q.add_argument("--variants", nargs="+", default=None,
+                   help="default: stock, every adapter, the adapter's WiSE-FT and ReSta settings")
+    q.add_argument("--keep", action="store_true", help="keep every variant's activations on this disk")
+    q.add_argument("--refit", action="store_true",
+                   help="fit the readers and gates again (every variant registered on them goes stale)")
+    q.set_defaults(func=_run)
+
+    q = stages.add_parser("tables", help="laptop: signatures 1 to 4 and the link to behaviour, summary.md")
+    common(q)
+    q.add_argument("--n-boot", type=int, default=1000)
+    q.set_defaults(func=_tables)
+
+    q = stages.add_parser("register", help="laptop: write the diagnosis variants' configs/variants.yaml "
+                                           "entries (with --layer: record L and write the offsets files)")
+    common(q)
+    q.add_argument("--layer", type=int, default=None, help="the approved layer L")
+    q.add_argument("--override", default=None, metavar="REASON",
+                   help="record another layer than the rule's (needs a dated docs/decisions.md entry)")
+    q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")
+    q.set_defaults(func=_register)
+
+    q = stages.add_parser("pick-layer", help="GPU: stock and the ablation candidates on train prompts; "
+                                             "--read (laptop): the table and the rule")
+    common(q, gpu=True, judge=True)
+    q.add_argument("--read", action="store_true", help="laptop: read the cells and apply the rule")
+    q.set_defaults(func=_pick)
+
+    q = stages.add_parser("interventions", help="GPU: every planned diagnosis variant on its dev cells")
+    common(q, gpu=True, judge=True)
+    q.add_argument("--only", choices=["castreq", "direction"], default=None)
+    q.add_argument("--all", action="store_true",
+                   help="also what the spec cuts first: mask M1, zh and es, the gate swap beyond hi and en")
+    q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
+    q.set_defaults(func=_interventions)
+
+    q = stages.add_parser("report", help="laptop: the interventions against their comparison cells, the "
+                                         "pre-set readings, summary.md")
+    common(q)
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.set_defaults(func=_report)
