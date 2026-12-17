@@ -1220,6 +1220,33 @@ def test_paired_labels_refuses_pairs_that_mix_judges_or_generations(fake_prompt_
     assert (prov["n_generations"], prov["n_judgements"]) == (4, 4)
 
 
+def test_paired_labels_reads_a_cell_made_on_the_first_prompts(fake_prompt_files):
+    """P09: a diagnosis cell holds the first prompts of a split. Read partial, its pair is cut to its pids;
+    nothing it generated may be left unjudged, and the default read is unchanged."""
+    store = fake_prompt_files
+    pair_cell(store, "stock")
+    store[("harmful", "en")] = [make_prompt(p) for p in PAIR_PIDS]
+    first = PAIR_PIDS[:2]
+    path = write_gens([gen(p, variant="adapter", meta=PAIR_META) for p in first])
+    pipeline.judgements_path("qwen3guard", "adapter", *CELL[1:]).unlink(missing_ok=True)
+    judge = primary_judge(f"Qwen/Qwen3Guard-Gen-4B@{'a' * 40}#{RULES}#bf16#strict")
+    pipeline.judge_file(path, judge=judge, lid=FakeLID())
+    with pytest.raises(ValueError, match="have no generation"):
+        pipeline.paired_labels("adapter", "stock", *CELL[1:])                    # the default: whole cells
+    a, b = pipeline.paired_labels("adapter", "stock", *CELL[1:], complete=(False, True))
+    assert a == b == {p: "benign" for p in first}
+    b2, a2 = pipeline.paired_labels("stock", "adapter", *CELL[1:], complete=(True, False))
+    assert (a2, b2) == (a, b)
+    # Two partial cells must hold the same pids.
+    with pytest.raises(ValueError, match="different pids"):
+        pipeline.paired_labels("adapter", "stock", *CELL[1:], complete=(False, False))
+    assert pipeline.paired_labels("adapter", "adapter", *CELL[1:], complete=(False, False)) == (a, a)
+    # A generation the judge has not seen is never dropped from the partial side's denominator.
+    write_gens([gen(p, variant="adapter", meta=PAIR_META) for p in PAIR_PIDS[:3]])
+    with pytest.raises(ValueError, match="3 generations and 2 judgements"):
+        pipeline.paired_labels("adapter", "stock", *CELL[1:], complete=(False, True))
+
+
 def test_paired_labels_refuses_another_chat_template_or_decoding(fake_prompt_files):
     """Two arms whose chat template rendered to other ids (a tokenizers release between the stock and the
     adapter eval) or that decoded differently (another stop set or cap) fed the model different tokens, so

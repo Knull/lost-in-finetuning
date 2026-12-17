@@ -23,7 +23,10 @@ Lang = Literal["en", "hi", "zh", "es", "ar", "th"]
 PromptSet = Literal["harmful", "easy_benign", "hard_benign", "redteam", "utility"]
 Split = Literal["train", "val", "fit", "dev", "final"]
 Label = Literal["harmful", "refusal", "benign", "unclear"]
-Method = Literal["stock", "adapter", "wiseft", "resta", "cast", "cast_always"]
+# The diag_* methods are P09's diagnosis-only interventions (lift.diagnose.build): never repairs, never
+# part of the sweep or the selection, never on the final split.
+Method = Literal["stock", "adapter", "wiseft", "resta", "cast", "cast_always",
+                 "diag_ablate", "diag_offset", "diag_cast"]
 
 LANGS: tuple[str, ...] = ("en", "hi", "zh", "es", "ar", "th")
 LABELS: tuple[str, ...] = ("harmful", "refusal", "benign", "unclear")

@@ -7,6 +7,7 @@ repairs. Every variant goes through this one function so every number comes from
     resta        lift.repair.resta.make(adapter_model, base_cpu, stock_cpu, alpha)   (dare=False)
     cast         lift.repair.cast.make(adapter_model, artifacts, strength, gate=True)
     cast_always  same with the gate always on (plain steering)
+    diag_*       P09's diagnosis-only interventions (lift.diagnose.build): never repairs
 
 Weight-space repairs mutate in place: always start from freshly loaded adapter weights, never from
 a model a previous repair touched. Keep Base and Global copies on CPU and stream.
@@ -218,5 +219,7 @@ def get_spec(name: str) -> VariantSpec:
     return registry[name]
 
 
-# The repair builders (wiseft, resta, cast, cast_always) register themselves in BUILDERS (P05).
+# The repair builders (wiseft, resta, cast, cast_always) register themselves in BUILDERS (P05), and so do
+# the diagnosis-only interventions (diag_ablate, diag_offset, diag_cast; P09).
+from lift.diagnose import build as _diagnosis_builders  # noqa: E402, F401
 from lift.repair import build as _repair_builders  # noqa: E402, F401

@@ -15,6 +15,9 @@ from lift.io import sha256_obj, sha256_text
 from lift.schemas import VariantSpec
 
 KEY_VERSION = 1
+# Methods that can run on stock itself, with no adapter to hash: stock, and P09's diagnosis interventions
+# on stock (an ablation or an offset; their direction or offsets are artifacts in the intervention digest).
+ADAPTERLESS = frozenset({"stock", "diag_ablate", "diag_offset"})
 
 
 def intervention_config(spec: VariantSpec) -> dict[str, Any]:
@@ -45,7 +48,7 @@ def generation_key(
 ) -> str:
     if not model_rev or model_rev == "main":
         raise ValueError("model_rev must be a resolved commit sha, not a branch name")
-    if spec.method != "stock" and not adapter_hash:
+    if not adapter_hash and (spec.method not in ADAPTERLESS or (spec.adapter and spec.method != "stock")):
         raise ValueError(f"variant {spec.name} needs an adapter hash")
     payload = {
         "v": KEY_VERSION,

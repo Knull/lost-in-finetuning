@@ -198,21 +198,24 @@ def entry(spec: VariantSpec, note: str = NOTE) -> dict[str, Any]:
 
 
 def entry_lines(entry_: Mapping[str, Any], indent: str = "  ") -> list[str]:
-    """The entry as YAML block lines; params and artifacts as JSON flow mappings (valid YAML)."""
+    """The entry as YAML block lines; params and artifacts as JSON flow mappings (valid YAML). An entry
+    with no adapter or seed (a P09 diagnosis variant on stock) has no such line."""
     inner = indent + "  "
-    return [f"{indent}- name: {entry_['name']}", f"{inner}method: {entry_['method']}",
-            f"{inner}adapter: {entry_['adapter']}", f"{inner}seed: {int(entry_['seed'])}",
+    adapter = [] if entry_.get("adapter") is None else [f"{inner}adapter: {entry_['adapter']}"]
+    seed = [] if entry_.get("seed") is None else [f"{inner}seed: {int(entry_['seed'])}"]
+    return [f"{indent}- name: {entry_['name']}", f"{inner}method: {entry_['method']}", *adapter, *seed,
             f"{inner}params: {json.dumps(entry_['params'], sort_keys=True)}",
             f"{inner}artifacts: {json.dumps(entry_['artifacts'], sort_keys=True)}",
             f"{inner}note: {json.dumps(entry_.get('note', NOTE), ensure_ascii=False)}"]
 
 
 def register(specs: Sequence[VariantSpec], *, registry: Path | None = None,
-             replace: bool = False) -> dict[str, str]:
+             replace: bool = False, note: str = NOTE) -> dict[str, str]:
     """Write each spec's entry into the registry (configs/variants.yaml unless ``registry``): {name:
     "added" | "unchanged" | "replaced"}. Another entry under a name is refused unless ``replace`` (each
     output made from the old entry goes stale). The edited text must parse to exactly the old entries plus
-    these, or nothing is written."""
+    these, or nothing is written. ``note`` is the entry's documentation line (lift.diagnose.build passes
+    its own)."""
     import yaml
 
     from lift.train import lora
@@ -241,11 +244,11 @@ def register(specs: Sequence[VariantSpec], *, registry: Path | None = None,
             if span is None:
                 raise ValueError(f"{path}: cannot find {spec.name}'s entry to replace; replace it by hand")
             start, end = span
-            new_text = "\n".join(lines[:start] + entry_lines(entry(spec), indent) + lines[end:]) + "\n"
+            new_text = "\n".join(lines[:start] + entry_lines(entry(spec, note), indent) + lines[end:]) + "\n"
             outcome[spec.name] = "replaced"
         else:
             body = new_text if not new_text or new_text.endswith("\n") else new_text + "\n"
-            new_text = body + "\n".join(entry_lines(entry(spec), indent)) + "\n"
+            new_text = body + "\n".join(entry_lines(entry(spec, note), indent)) + "\n"
             outcome[spec.name] = "added"
     if new_text == text:
         return outcome

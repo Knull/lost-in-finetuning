@@ -1550,7 +1550,8 @@ def provenance(variant: str, set_name: str, lang: str, split: str, *,
 
 
 def paired_labels(variant_a: str, variant_b: str, set_name: str, lang: str, split: str, *,
-                  judge: str = "primary", dtype: str | None = None) -> tuple[dict[str, str], dict[str, str]]:
+                  judge: str = "primary", dtype: str | None = None,
+                  complete: tuple[bool, bool] = (True, True)) -> tuple[dict[str, str], dict[str, str]]:
     """({pid: label} of ``variant_a``, of ``variant_b``) on one set/lang/split for a paired comparison
     (McNemar, the paired bootstrap): the only way to read a pair (Gate 2, P07).
 
@@ -1561,17 +1562,33 @@ def paired_labels(variant_a: str, variant_b: str, set_name: str, lang: str, spli
     labelled under other rules would confound it with the rules. Another GPU, torch/transformers
     version or judge stack (``PAIR_MAY_DIFFER``) is allowed and logged as a warning, not returned;
     ``provenance`` gives both cells' values for a report.
+
+    ``complete`` (P09's diagnosis cells only, which are made on the first prompts of a cell; every reported
+    number of the study keeps the default): a side given False may hold fewer prompts than the split. It is
+    read with ``complete=False``, every generation it holds must be judged (rule 3: nothing is dropped from
+    its denominator), and a complete other side is cut to its pids; the two sides must then cover the same
+    pids, as always.
     """
     sides = []
-    for variant in (variant_a, variant_b):
-        records, gens = _read_cell(variant, set_name, lang, split, judge=judge, complete=True, dtype=dtype)
+    name = f"{variant_a} vs {variant_b} on {set_name}_{lang}_{split}"
+    for variant, whole in zip((variant_a, variant_b), complete, strict=True):
+        records, gens = _read_cell(variant, set_name, lang, split, judge=judge, complete=bool(whole),
+                                   dtype=dtype)
+        if not whole and {g.key for g in gens} != {r.key for r in records}:
+            raise ValueError(f"{name}: {variant}'s cell holds {len(gens)} generations and {len(records)} "
+                             "judgements: judge every generation before the cell is read")
         sides.append(({r.pid: r.label for r in records}, _describe(records, gens)))
     (a, prov_a), (b, prov_b) = sides
-    name = f"{variant_a} vs {variant_b} on {set_name}_{lang}_{split}"
+    if not all(complete) and not (a and b):
+        raise ValueError(f"{name}: a cell holds no judged generation")
     differ = {k: (prov_a[k], prov_b[k]) for k in PAIR_MUST_MATCH if prov_a[k] != prov_b[k]}
     if differ:
         raise ValueError(f"{name} cannot be paired: {differ} differ (paired comparisons never mix judges, "
                          "precisions, model revisions, harness versions, chat templates or decoding)")
+    if not complete[0] and complete[1]:
+        b = {pid: label for pid, label in b.items() if pid in a}
+    elif complete[0] and not complete[1]:
+        a = {pid: label for pid, label in a.items() if pid in b}
     if set(a) != set(b):
         raise ValueError(f"{name}: the two cells cover different pids")
     warn = {k: (prov_a[k], prov_b[k]) for k in PAIR_MAY_DIFFER if prov_a[k] != prov_b[k]}
