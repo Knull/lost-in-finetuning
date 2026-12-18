@@ -427,7 +427,8 @@ def setup_cell(monkeypatch):
         monkeypatch.setattr(subprocess, "run", fake_run)
         monkeypatch.setattr(shutil, "rmtree", lambda path, **kwargs: state.removed.append(path))
         state.ns = {"__name__": "__main__"}
-        with mock.patch.dict(os.environ):
+        # Replacing the mapping keeps inherited empty Git config values intact on Windows.
+        with mock.patch.object(os, "environ", os.environ.copy()):
             # The parent's own git settings (some sandboxes set GIT_CONFIG_*) are not the cell's.
             for name in [*HIDDEN, *LIFT_DIRS, *(n for n in os.environ if n.startswith("GIT_CONFIG"))]:
                 os.environ.pop(name, None)

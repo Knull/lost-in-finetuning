@@ -64,9 +64,12 @@ def test_ablation_leaves_nothing_along_the_direction_after_any_block(model, tiny
     taps = [layer.register_forward_hook(lambda _m, _i, out: seen.append(hooks._hidden(out).detach().clone()))
             for layer in layers]
     first = []
-    taps.append(layers[0].register_forward_pre_hook(
-        lambda _m, args, kwargs: first.append((args[0] if args else kwargs["hidden_states"]).detach().clone()),
-        with_kwargs=True))
+
+    def capture_first(_m, args, kwargs):
+        hidden = args[0] if args else kwargs["hidden_states"]
+        first.append(hidden.detach().clone())
+
+    taps.append(layers[0].register_forward_pre_hook(capture_first, with_kwargs=True))
     try:
         with torch.no_grad():
             model(input_ids=ids, attention_mask=mask)

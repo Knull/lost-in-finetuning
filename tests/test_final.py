@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 
 import pytest
 from fakes import make_prompt
@@ -123,6 +124,9 @@ def test_the_frozen_list_in_p08s_list_form_is_read_too():
 
 
 def test_tags_come_from_git_then_the_remote_with_the_token_as_a_header(monkeypatch):
+    # On Windows restoring an inherited empty GIT_CONFIG_VALUE_0 via putenv deletes it for
+    # later Git subprocesses. The fake git reads only the Python mapping.
+    monkeypatch.setattr(os, "environ", os.environ.copy())
     calls = []
 
     def git(argv, env=None):
