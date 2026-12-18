@@ -13,7 +13,7 @@ from fakes import make_prompt
 from lift import config, io, paths
 from lift.cli import main
 from lift.diagnose import activations as act
-from lift.diagnose import build
+from lift.diagnose import build, timing
 from lift.diagnose import gates as gt
 from lift.diagnose import interventions as iv
 from lift.diagnose import pipeline as pipe
@@ -115,8 +115,26 @@ def test_from_tiny_activations_to_both_registrations(tiny_cohere2, tiny_model_di
                 make_prompt(f"{s}-{split}-{i}", lang, s, split, f"{lang} {split} {i} {s}")
                 for i in range(6))
 
-    assert pipe.run(None, ADAPTER, device="cpu", dtype="fp32") == {
-        "stock": "read", ADAPTER: "read", OTHER: "read"}
+    def run(run_id, expected):
+        manifest = dict(run_id=run_id, git="test", started="test", adapter=ADAPTER, device="cpu",
+                        dtype="fp32", gpus=[], batch_size=16, refit=False, keep=False)
+        with timing.record_run(manifest) as costs:
+            assert pipe.run(None, ADAPTER, device="cpu", dtype="fp32", costs=costs) == {
+                "stock": expected, ADAPTER: expected, OTHER: expected}
+        return metric(f"timing/{run_id}.json")
+
+    first = run("first", "read")
+    assert first["reader_fit_seconds"] >= 0 and first["gate_fit_seconds"] >= 0
+    scored = 6 * len(LANGS) * len(sig.FIT_SETS + sig.DEV_SETS)
+    for name, row in first["variants"].items():
+        assert not row["readings_cache_hit"] and row["model_load_seconds"] >= 0
+        assert row["extracted_prompts"] == scored + (12 * len(LANGS) if name == "stock" else 0)
+        assert row["reader_score_prompts"] == row["gate_score_prompts"] == scored
+        assert row["reader_score_seconds"] >= 0 and row["gate_score_seconds"] >= 0
+        assert row["peak_cuda_allocated_bytes"] is None
+        for cell in row["cells"].values():
+            assert ("reader_score_seconds" in cell) == cell["preamble"]
+            assert ("gate_score_seconds" in cell) == cell["preamble"]
     assert act.cache_dir() == paths.output_dir() / ".cache" / "activations"
     assert pipe.have_activations("stock") and pipe.have_activations(ADAPTER)
     assert not (act.cache_dir() / OTHER).exists()
@@ -136,8 +154,16 @@ def test_from_tiny_activations_to_both_registrations(tiny_cohere2, tiny_model_di
     # A fresh job can resume from the synced files, and the laptop never loads a model.
     shutil.rmtree(act.cache_dir())
     monkeypatch.setattr(pipe, "collect", lambda *a, **kw: pytest.fail("reloaded a model"))
-    assert pipe.run(None, ADAPTER, device="cpu", dtype="fp32") == {
-        "stock": "kept", ADAPTER: "kept", OTHER: "kept"}
+    resumed = run("resumed", "kept")
+    assert metric("timing/first.json") == first
+    assert resumed["fit_sha256"] == first["fit_sha256"] == fit_sha
+    assert resumed["gates_sha256"] == first["gates_sha256"] == gate_sha
+    assert resumed["reader_cache_load_seconds"] >= 0 and resumed["gate_cache_load_seconds"] >= 0
+    assert "reader_fit_seconds" not in resumed and "gate_fit_seconds" not in resumed
+    for row in resumed["variants"].values():
+        assert row["readings_cache_hit"] and "model_load_seconds" not in row
+        assert row["extracted_prompts"] == row["reader_score_prompts"] == row["gate_score_prompts"] == 0
+        assert row["extract_seconds_per_prompt"] is None
     fake_sweep(monkeypatch, fake_prompt_files)
     assert main(["diagnose", "tables", "--adapter", ADAPTER, "--cast", CAST,
                  "--dtype", "fp32", "--n-boot", "10"]) == 0

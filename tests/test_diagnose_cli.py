@@ -5,7 +5,7 @@ registration, so even a successful command cannot write to the repository or sta
 """
 
 import json
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -79,9 +79,15 @@ def test_run_records_status_and_only_the_error_type_in_the_manifest(pinned, monk
     else:
         assert main(argv) == 0
     run.assert_called_once_with(["stock"], ADAPTER, device="cpu", dtype="fp32", batch_size=3,
-                                keep=True, refit=True)
+                                keep=True, refit=True, costs=ANY)
     path, = paths.manifests_dir().glob("diagnose_run-*.json")
     doc = json.loads(path.read_text(encoding="utf-8"))
+    timed = paths.output_dir() / doc["timing_file"]
+    costs = json.loads(timed.read_text(encoding="utf-8"))
+    assert timed == sig.metrics_path(f"timing/{doc['run_id']}.json")
+    assert costs["status"] == doc["status"] and costs["run_id"] == doc["run_id"]
+    assert costs["batch_size"] == 3 and costs["dtype"] == "fp32" and costs["device"] == "cpu"
+    assert costs["wall_seconds"] >= 0 and "bad fit" not in str(costs)
     if fail:
         assert doc["status"] == "failed" and doc["error"] == "ValueError"
         assert "bad fit" not in str(doc)

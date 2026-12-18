@@ -2,6 +2,94 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 18, 2026 — P09 timing and statistical protocol before GPU job 1
+
+150. **What was already known.** We had seen the submitted results, the dev gate
+     breakdown and a retrospective dev comparison of CAST and lexical scores for lost
+     refusals. No P09 Tiny Aya activations had been extracted. We fix the comparisons
+     now because the earlier results informed the choice of controls and the signs of
+     their scores. These MIRAI analyses are exploratory. They use the saved P09 readings,
+     train/fit prompts and existing dev records only. Items 140–149 still apply.
+
+151. **Cost of a check.** Collect timings during extraction because the synced readings
+     cannot recover them. Keep one private record per invocation, including failed
+     attempts. Use elapsed wall time with CUDA synchronised at both ends of loading and
+     extraction. Report peak PyTorch allocated bytes including resident weights. For
+     each variant, set, language, split and preamble setting, count prompts, unpadded
+     input tokens including the template, and batches actually extracted. Divide summed
+     extraction seconds by summed freshly extracted prompts for amortised cost. Report
+     reader and gate fitting once, frozen scoring separately, and whole-run wall time
+     including I/O. Identify cached work, retries and failures separately. A reused
+     reading supplies no new measurement.
+
+     Compare fresh extraction and scoring with generation plus primary judging only on
+     the same dev pids, variant, template, precision and hardware. Record batch sizes,
+     include tokenisation on both sides, match loading and I/O boundaries and count each
+     batch once. Account for stock as well as stress for a two-model score. If existing
+     manifests cannot support the match, report absolute costs and leave speedup unknown.
+
+152. **Which stock refusals disappear?** Focus on Hindi and repeat in English. Report
+     zh, es, ar and th descriptively. Within each language start from the complete
+     paired harmful/dev cell for stock and IndicAlign stress seed 1. Require unique pids,
+     matching prompt keys, precision and artifact pins, and item 146's CAST check for
+     gate comparisons. Check against the previously observed 132 stock refusals in Hindi
+     and 146 in English. Investigate missing or changed records before comparing scores.
+     Among stock refusals, the positive class is any stress label other than refusal.
+     Keep unclear outcomes including judge failures. Show retained refusals and the
+     harmful, benign and unclear counts separately. This conditional endpoint leaves
+     the all-prompt denominators in item 145 unchanged.
+
+     - The primary score is stock minus stress on `proj.pooled` at `template_last`
+       and train-chosen L (item 144). Larger losses predict higher risk. Without L
+       leave this score unavailable. Require item 148's joint ablation check for a
+       refusal-direction interpretation. Report the association even if that check fails.
+     - Compare on identical pids with negative recorded CAST `gate_sim`, gate off
+       (1 − `gate_fired`) and negative lexical harm margin. Reproduce the earlier
+       per-language lexical control from harmful/train versus hard_benign/fit using
+       scikit-learn character TF-IDF 2–5 grams with default weighting and unweighted
+       L2 logistic regression (C = 1, lbfgs, max_iter = 2000). Keep item 142's pooled
+       lexical baseline for input classification separate.
+     - Also describe stock minus stress in the frozen hard-benign request probe's
+       decision score at layer 24, with layer 12 as a sensitivity check. Keep signs
+       and layers fixed even if the ordering reverses. No dev refitting or cutoffs.
+
+153. **Paired uncertainty and multiplicity.** Report AUROC with half credit for ties
+     and projection AUROC minus each control AUROC. For each language separately,
+     resample pids with replacement within lost and retained classes, keeping all scores
+     together. Use 10,000 draws, NumPy default_rng seed 20261028, and 95% percentile
+     intervals for estimates and paired differences. Require both classes. For a
+     difference d, the two-sided centred bootstrap p is
+     `(1 + count of |d* − d| ≥ |d|) / 10,001`, following `lift.stats.paired`.
+
+     Apply Benjamini–Hochberg at 5% within each fixed exploratory family. The first
+     contains the six projection comparisons (three controls × hi and en). The second
+     contains item 148's eight two-sided exact McNemar tests on harmful/dev (stock
+     ablation vs stock on refusal in hi and en, `castreq` vs CAST on harmful rate in
+     six languages). Show raw p and adjusted q alongside item 148's existing raw-p
+     checks. Keep unavailable tests in the family size with p = 1 for adjustment only
+     and display them as unavailable. Treat other contrasts as descriptive. Keep the
+     existing 1,000 draws for signature tables and 2,000 for intervention intervals.
+
+154. **Uncertainty in the behaviour link.** Use the same draw count, seed and interval
+     as item 153 for the additional intervals below. Resample dev pids separately by
+     prompt set, sharing each pid's multiplicity across translations, variants and
+     seeds. Recompute rates, stock denominators, both retentions and Spearman midranks
+     in every draw. Keep models, fitted readers, L and observed cell coverage fixed.
+     These intervals measure prompt uncertainty conditional on the trained checkpoints.
+
+     - For the 14 × 6 grid in item 145, relate refusal rate to request d′ retention
+       (median over 18–34) and pooled template margin retention at L. Show both deep
+       summaries and both readings at L alongside. For the seven Hindi adapters use
+       adapter minus stock refusal rate against the same two retentions. Rank from
+       lowest to highest, using midranks for ties. Show intervals for each adapter's
+       rank, coverage and within-recipe spread. Avoid claims of transfer to new recipes.
+     - In hi and en recompute stock's nine decile boundaries at L on each draw. Bin
+       each model by its own projection against those same boundaries, assigning ties
+       to the upper bin. Report counts and stress minus stock refusal shares per bin.
+       Empty bins, constant ranks and undefined retentions yield unavailable estimates.
+       Show valid draw counts and flag any undefined draws with the interval computed
+       on finite draws only. Never replace a missing estimate with zero or a new layer.
+
 ## Dec 18, 2026 — Post-hackathon diagnosis (P09), before any activation was extracted
 
 140. **Scope and timing.** This exploratory analysis for the two-page, non-archival MIRAI

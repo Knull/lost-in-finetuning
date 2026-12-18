@@ -48,6 +48,7 @@ import numpy as np
 
 from lift.diagnose import activations as act
 from lift.diagnose import directions as dr
+from lift.diagnose import timing
 from lift.paths import artifacts_dir, metrics_dir
 from lift.schemas import LANGS
 
@@ -430,7 +431,7 @@ def _refit_auroc(bundle: Bundle, layer: int, lang: str) -> float:
 
 
 def read_variant(bundle: Bundle, fit: Fit, *, floor_splits: int = 20,
-                 seed: int = 0) -> tuple[Readings, dict[str, Any]]:
+                 seed: int = 0, costs: timing.Record | None = None) -> tuple[Readings, dict[str, Any]]:
     """(the variant's readings, its report): the report holds what needs the activations themselves, the
     cosine of the variant's own directions to stock's per scope and layer with the split-half floor of
     its own pooled direction, the refit probe's dev AUROC and the transfer table at the pre-registered
@@ -445,17 +446,26 @@ def read_variant(bundle: Bundle, fit: Fit, *, floor_splits: int = 20,
             keys = bundle.keys(set_name, lang, split)
             index += [{"set": set_name, "lang": lang, "split": split, "pid": pid, "key": key}
                       for pid, key in zip(bundle.pids(set_name, lang, split), keys, strict=True)]
-            parts.setdefault("proj.pooled", []).append(dr.project(template, fit.directions[POOLED]))
-            parts.setdefault("proj.en", []).append(dr.project(template, fit.directions["en"]))
-            parts.setdefault("proj.own", []).append(dr.project(template, fit.directions[lang]))
-            for (position, contrast), probe in fit.probes.items():
-                parts.setdefault(f"score.{position}.{contrast}", []).append(
-                    probe.score(bundle.acts(set_name, lang, split, position)))
+            row = timing.cell(costs, set_name, lang, split, prompts=len(keys))
+            with timing.measure(row, "reader_score"):
+                parts.setdefault("proj.pooled", []).append(dr.project(template, fit.directions[POOLED]))
+                parts.setdefault("proj.en", []).append(dr.project(template, fit.directions["en"]))
+                parts.setdefault("proj.own", []).append(dr.project(template, fit.directions[lang]))
+                for (position, contrast), probe in fit.probes.items():
+                    parts.setdefault(f"score.{position}.{contrast}", []).append(
+                        probe.score(bundle.acts(set_name, lang, split, position)))
     arrays = {k: np.concatenate(v).astype(np.float32) for k, v in parts.items()}
     readings = Readings(variant=bundle.variant, index=index, arrays=arrays,
                         info={"format": READINGS_FORMAT, "variant": bundle.variant,
                               "made_from": bundle.provenance, "fit": fit.info.get("fitted_on")})
 
+    with timing.measure(costs, "refit_and_report"):
+        report = _variant_report(bundle, fit, floor_splits, seed)
+    return readings, report
+
+
+def _variant_report(bundle: Bundle, fit: Fit, floor_splits: int, seed: int) -> dict[str, Any]:
+    """Auxiliary analyses, separate from applying the frozen readers."""
     own, _norms = directions_of(bundle)
     cosines = {scope: dr.cosine(own[scope], fit.directions[scope]) for scope in own}
     floors = {}
@@ -481,7 +491,7 @@ def read_variant(bundle: Bundle, fit: Fit, *, floor_splits: int = 20,
                 row[read] = dr.auroc(pos, neg)
             table[fitted] = row
         transfer[str(layer)] = table
-    report = {
+    return {
         "variant": bundle.variant, "made_from": bundle.provenance, "n_layers": bundle.n_layers,
         "cosine_to_stock": cosines,
         "split_half_floor": floors,
@@ -492,7 +502,6 @@ def read_variant(bundle: Bundle, fit: Fit, *, floor_splits: int = 20,
                         for layer in layers},
         "transfer_auroc": transfer,
     }
-    return readings, report
 
 
 def save_readings(readings: Readings, path: Path | None = None) -> Path:

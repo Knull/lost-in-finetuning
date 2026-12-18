@@ -5,7 +5,7 @@
 Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
 steps below are historical. Leave the final split, frozen recipe, submitted report and
 article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
-[decisions 140–149](decisions.md). Stop on any failed check or unexpected number.
+[decisions 140–154](decisions.md). Stop on any failed check or unexpected number.
 
 ### Prepare the laptop
 
@@ -46,6 +46,24 @@ Do not refit to get past an unexpected result.
 lift sync pull
 lift diagnose tables
 ```
+
+Read `timing_file` in each `outputs/manifests/diagnose_run-*.json` relative to `outputs/`.
+The full path is `outputs/metrics/diagnosis/timing/<run_id>.json`. Each invocation
+keeps its own file. Match the run id, revision, device, dtype, batch size and fit hashes.
+Use successful runs for cost estimates and account for failed attempts separately.
+
+- Check `variants[NAME].cells` for fresh and cached work. A cold run has 36 ordinary
+  cells per variant plus 12 stock train cells marked `@nopreamble`. Those 12 contribute
+  to extraction and the preamble check only. A readings cache hit skips scoring.
+- `extract_seconds_per_prompt` averages over newly extracted prompts, including the
+  transfer to CPU. It is null when no extraction ran. For a matched dev comparison,
+  use the relevant cells' `tokenize_seconds`, `extract_seconds`, `reader_score_seconds`
+  and `gate_score_seconds`. Count an activation cache hit only for the phases actually
+  run. The variant totals already include those cells. Keep loading, fitting, auxiliary
+  refits and wall time separate. See decision 151 before making any speed claim.
+- Decisions 152–154 specify follow-up laptop analyses using the saved readings and
+  paired dev records. The current `tables` command does not compute those additional
+  intervals or adjusted p-values. The projection comparison waits for approval of L.
 
 Read `tables.json`, `gates.json` and `summary.md` in `outputs/metrics/diagnosis/`. Confirm
 14 variants, check `not_read` and inspect every `missing_cells` entry. A missing judged

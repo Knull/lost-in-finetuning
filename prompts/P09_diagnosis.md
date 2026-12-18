@@ -59,6 +59,11 @@ where the gate fired. These are earlier dev counts. The request-token test is st
 3. Keep P09 separate from `lift publish article`. Never put a `signatures` table in
    `outputs/metrics/final_report.json`. All P09 tables and the summary go under
    `outputs/metrics/diagnosis/`.
+4. Record job 1 costs per invocation under `outputs/metrics/diagnosis/timing/`.
+   Follow [decisions 150–154](../docs/decisions.md) for the cost comparison, ranking
+   lost refusals against three controls, paired intervals and multiple testing.
+   Use the saved readings for these follow-ups. Wait for the train choice of L
+   before evaluating projection loss at that layer.
 
 ## Fixed choices
 

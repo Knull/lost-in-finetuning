@@ -64,7 +64,7 @@ def _gpu(args: argparse.Namespace, *, judge: bool) -> tuple[str, str]:
 
 def _run(args: argparse.Namespace) -> int:
     from lift.commands import run
-    from lift.diagnose import pipeline
+    from lift.diagnose import pipeline, timing
     from lift.manifest import finish_run, start_run
 
     adapter, _cast = _names(args)
@@ -72,10 +72,12 @@ def _run(args: argparse.Namespace) -> int:
     if any(run._base_pin(name) for name in (args.variants or pipeline.weight_variants(adapter))):
         run.require_pinned("models.base")
     manifest = start_run("diagnose_run", adapter=adapter, dtype=dtype, device=args.device, devices=1,
+                         batch_size=args.batch_size, keep=args.keep, refit=args.refit,
                          variants=list(args.variants or []))
     try:
-        done = pipeline.run(args.variants, adapter, device=args.device, dtype=dtype,
-                            batch_size=args.batch_size, keep=args.keep, refit=args.refit)
+        with timing.record_run(manifest) as costs:
+            done = pipeline.run(args.variants, adapter, device=args.device, dtype=dtype,
+                                batch_size=args.batch_size, keep=args.keep, refit=args.refit, costs=costs)
     except (ValueError, KeyError, FileNotFoundError) as exc:
         finish_run(manifest, status="failed", error=type(exc).__name__)
         raise _refused(exc) from None
@@ -85,6 +87,7 @@ def _run(args: argparse.Namespace) -> int:
     finish_run(manifest, status="ok", variants_done=done)
     for name, what in done.items():
         print(f"{name}: readings {what}")
+    print(f"Timing saved in outputs/{manifest['timing_file']}")
     print("next, on the laptop: lift sync pull, then lift diagnose tables and lift diagnose register")
     return 0
 

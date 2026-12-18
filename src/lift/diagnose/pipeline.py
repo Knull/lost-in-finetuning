@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from lift.diagnose import activations as act
-from lift.diagnose import build
+from lift.diagnose import build, timing
 from lift.diagnose import gates as gt
 from lift.diagnose import interventions as iv
 from lift.diagnose import signatures as sig
@@ -122,25 +122,27 @@ def sha256_of(path: Path) -> str:
 _DIRECTION_SETS = (("harmful", "train"), ("easy_benign", "train"))
 
 
-def collect(name: str, *, device: str, dtype: str, batch_size: int = 16) -> int:
+def collect(name: str, *, device: str, dtype: str, batch_size: int = 16,
+            costs: timing.Record | None = None) -> int:
     """Collect fit and dev cells, including stock's two direction sets without the preamble.
     Reuse cells made from the same model and prompts. Return the total cell count."""
     from lift.models.variants import build_variant, get_spec
     from lift.prompts import load
 
     _expected(name, dtype)
-    variant = build_variant(get_spec(name), device=device, dtype=dtype)
+    with timing.measure(costs, "model_load", device=device):
+        variant = build_variant(get_spec(name), device=device, dtype=dtype)
     n = 0
     try:
         for set_name, split in sig.FIT_SETS + sig.DEV_SETS:
             for lang in LANGS:
                 prompts = load(set_name, lang, split)
                 act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
-                                 batch_size=batch_size)
+                                 batch_size=batch_size, costs=costs)
                 n += 1
                 if name == STOCK and (set_name, split) in _DIRECTION_SETS:
                     act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
-                                     batch_size=batch_size, preamble=False)
+                                     batch_size=batch_size, preamble=False, costs=costs)
                     n += 1
     finally:
         del variant
@@ -172,38 +174,45 @@ def drop(name: str) -> None:
         shutil.rmtree(folder)
 
 
-def make_fit(dtype: str, *, refit: bool = False) -> tuple[sig.Fit, str]:
+def make_fit(dtype: str, *, refit: bool = False, costs: timing.Record | None = None) -> tuple[sig.Fit, str]:
     """Stock's frozen readers. A fit file already made from this revision of stock is kept (registry
     entries pin its sha256); one made from something else is refused unless ``refit``."""
     path = sig.fit_path()
     want = {k: v for k, v in _expected(STOCK, dtype).items() if k != "variant"}
     if path.is_file() and not refit:
-        fit = sig.load_fit(path)
+        with timing.measure(costs, "reader_cache_load"):
+            fit = sig.load_fit(path)
         if _matches(fit.info.get("fitted_on"), want):
             return fit, sha256_of(path)
         raise ValueError(f"{path} was fitted on another revision, precision or model than this run's "
                          f"({fit.info.get('fitted_on')}): --refit replaces it, and every diagnosis variant "
                          "registered on it then goes stale (lift diagnose register --replace)")
-    fit = sig.fit_stock(sig.load_bundle(STOCK))
+    bundle = sig.load_bundle(STOCK)
+    with timing.measure(costs, "reader_fit"):
+        fit = sig.fit_stock(bundle)
+    del bundle
     sig.save_fit(fit, path)
     # Use the pinned fp32 readers on a fresh run just as on a resumed one.
     return sig.load_fit(path), sha256_of(path)
 
 
-def make_gates(adapter: str, dtype: str, *, refit: bool = False) -> tuple[dict[str, gt.Gate], str]:
+def make_gates(adapter: str, dtype: str, *, refit: bool = False,
+               costs: timing.Record | None = None) -> tuple[dict[str, gt.Gate], str]:
     """The four gates (two positions, fitted on stock and on ``adapter``), kept or refused like the fit."""
     path = gt.gates_path()
     want = {name: {k: v for k, v in _expected(name, dtype).items() if k != "variant"}
             for name in (STOCK, adapter)}
     if path.is_file() and not refit:
-        gates, info = gt.load_gates(path)
+        with timing.measure(costs, "gate_cache_load"):
+            gates, info = gt.load_gates(path)
         held = info.get("fitted_on") or {}
         if all(_matches(held.get(name), want[name]) for name in want):
             return gates, sha256_of(path)
         raise ValueError(f"{path} was fitted on other models than this run's: --refit replaces it, and "
                          "every variant registered on it then goes stale")
     bundles = {"stock": sig.load_bundle(STOCK), "adapter": sig.load_bundle(adapter)}
-    gates = gt.fit_gates(bundles)
+    with timing.measure(costs, "gate_fit"):
+        gates = gt.fit_gates(bundles)
     gt.save_gates(gates, {"fitted_on": {b.variant: b.provenance for b in bundles.values()},
                           "roles": {"stock": STOCK, "adapter": adapter}}, path)
     return gates, sha256_of(path)
@@ -243,12 +252,14 @@ def _preamble_cosines(stock: sig.Bundle, fit: sig.Fit) -> dict[str, Any]:
 
 
 def make_readings(name: str, fit: sig.Fit, fit_sha: str, gates: Mapping[str, gt.Gate], gates_sha: str,
-                  adapter: str) -> Path:
+                  adapter: str, *, costs: timing.Record | None = None) -> Path:
     """One variant's readings (with every gate's similarity, CAST's own included) and its report."""
-    bundle = sig.load_bundle(name)
-    readings, report = sig.read_variant(bundle, fit)
+    with timing.measure(costs, "activation_load"):
+        bundle = sig.load_bundle(name)
+    readings, report = sig.read_variant(bundle, fit, costs=costs)
     if name == STOCK:
-        report["preamble_cosine"] = _preamble_cosines(bundle, fit)
+        with timing.measure(costs, "preamble_check"):
+            report["preamble_cosine"] = _preamble_cosines(bundle, fit)
     every = dict(gates)
     cast_sha = None
     try:
@@ -258,21 +269,26 @@ def make_readings(name: str, fit: sig.Fit, fit_sha: str, gates: Mapping[str, gt.
         cast_sha = sha256_of(artifact_path(adapter))
     except FileNotFoundError as exc:
         log.warning("%s: CAST's own gate is not read (%s)", name, exc)
-    readings.arrays.update(gt.gate_readings(bundle, every))
+    readings.arrays.update(gt.gate_readings(bundle, every, costs=costs))
     readings.info.update(fit_sha256=fit_sha, gates_sha256=gates_sha, cast_sha256=cast_sha,
                          gates={k: g.meta() for k, g in every.items()})
-    sig.write_json(sig.metrics_path(f"variants/{name}.json"),
-                   {**report, "fit_sha256": fit_sha, "gates_sha256": gates_sha})
-    return sig.save_readings(readings)
+    with timing.measure(costs, "readings_save"):
+        sig.write_json(sig.metrics_path(f"variants/{name}.json"),
+                       {**report, "fit_sha256": fit_sha, "gates_sha256": gates_sha})
+        return sig.save_readings(readings)
 
 
 def run(variants: Sequence[str] | None, adapter: str, *, device: str, dtype: str, batch_size: int = 16,
-        keep: bool = False, refit: bool = False) -> dict[str, str]:
+        keep: bool = False, refit: bool = False, costs: timing.Record | None = None) -> dict[str, str]:
     """The GPU half up to the readings, for ``variants`` (every weight-space variant when None), in an
     order that needs each model once: {variant: "read" | "kept"}."""
     from lift.repair.cast import artifact_path
 
-    names = list(variants) if variants else weight_variants(adapter)
+    names = list(dict.fromkeys(variants)) if variants else weight_variants(adapter)
+
+    def variant_costs(name: str) -> timing.Record | None:
+        return costs.setdefault("variants", {}).setdefault(name, {}) if costs is not None else None
+
     for name in names:
         _expected(name, dtype)
     cast_sha = sha256_of(artifact_path(adapter))
@@ -281,20 +297,27 @@ def run(variants: Sequence[str] | None, adapter: str, *, device: str, dtype: str
     if not have_readers:
         for name in (STOCK, adapter):
             log.info("%s: collecting activations", name)
-            collect(name, device=device, dtype=dtype, batch_size=batch_size)
+            collect(name, device=device, dtype=dtype, batch_size=batch_size, costs=variant_costs(name))
             fresh.add(name)
-    fit, fit_sha = make_fit(dtype, refit=refit)
-    gates, gates_sha = make_gates(adapter, dtype, refit=refit)
+    fit, fit_sha = make_fit(dtype, refit=refit, costs=costs)
+    gates, gates_sha = make_gates(adapter, dtype, refit=refit, costs=costs)
+    if costs is not None:
+        costs.update(fit_sha256=fit_sha, gates_sha256=gates_sha, cast_sha256=cast_sha)
     log.info("readers: fit %s, gates %s", fit_sha[:12], gates_sha[:12])
     done: dict[str, str] = {}
     for name in names:
-        if readings_current(name, dtype, fit_sha, gates_sha, cast_sha):
+        row = variant_costs(name)
+        with timing.measure(row, "readings_check"):
+            hit = readings_current(name, dtype, fit_sha, gates_sha, cast_sha)
+        if row is not None:
+            row["readings_cache_hit"] = hit
+        if hit:
             done[name] = "kept"
             continue
         if name not in fresh:
             log.info("%s: collecting activations", name)
-            collect(name, device=device, dtype=dtype, batch_size=batch_size)
-        make_readings(name, fit, fit_sha, gates, gates_sha, adapter)
+            collect(name, device=device, dtype=dtype, batch_size=batch_size, costs=row)
+        make_readings(name, fit, fit_sha, gates, gates_sha, adapter, costs=row)
         done[name] = "read"
         if not keep and name not in (STOCK, adapter):
             drop(name)

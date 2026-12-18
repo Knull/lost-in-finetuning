@@ -14,6 +14,7 @@ pytest.importorskip("safetensors")
 from fakes import make_prompt  # noqa: E402
 
 from lift.diagnose import activations as act  # noqa: E402
+from lift.diagnose import timing  # noqa: E402
 from lift.models import variants  # noqa: E402
 from lift.models.load import encode_chat  # noqa: E402
 from lift.schemas import VariantSpec  # noqa: E402
@@ -162,6 +163,25 @@ def test_cells_are_stored_and_kept(stock):
     changed = [*prompts[:-1], make_prompt(prompts[-1].pid, text="another text")]
     act.collect_cell(stock, changed, set_name="harmful", lang="en", split="dev")
     assert act.load_cell(path).info["prompt_keys"][-1] != cell.info["prompt_keys"][-1]
+
+
+def test_timing_excludes_reused_activations_and_counts_unpadded_tokens(stock):
+    prompts = [make_prompt(f"private-{i}", text=t) for i, t in enumerate(TEXTS)]
+    opts = dict(set_name="harmful", lang="en", split="dev", batch_size=4)
+    act.collect_cell(stock, prompts, **opts)
+    costs = {}
+    act.collect_cell(stock, prompts, **opts, costs=costs)
+    act.collect_cell(stock, prompts, **opts, costs=costs, preamble=False)
+    timing._summarize(costs)
+    hit = costs["cells"]["harmful_en_dev"]
+    fresh = costs["cells"]["harmful_en_dev@nopreamble"]
+    assert hit["activation_cache_hit"] and "extract_seconds" not in hit
+    assert not fresh["activation_cache_hit"] and fresh["batches"] == 2
+    assert costs["cached_prompts"] == costs["extracted_prompts"] == len(prompts)
+    assert costs["extracted_tokens"] == sum(len(act.encode(stock.tokenizer, t, preamble=False))
+                                            for t in TEXTS)
+    assert costs["extract_seconds_per_prompt"] == fresh["extract_seconds"] / len(prompts)
+    assert "private-" not in str(costs) and TEXTS[0] not in str(costs)
 
 
 def test_the_preamble_check_has_its_own_folder(stock):

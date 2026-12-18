@@ -75,7 +75,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
   utility.py    utility pairs, verdicts, win rate, Hindi fidelity                 <- P03
   gates.py      Gates 1 and 2                                                     <- P03
   repair/       wiseft resta cast build settings sweep select breakdown           <- P05
-  diagnose/     activations directions signatures gates hooks build interventions pipeline report <- P09
+  diagnose/     activations directions signatures gates hooks build interventions pipeline report timing <- P09
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -343,11 +343,13 @@ six languages, so pairing, splitting and clustering all go by pid.
   by path and sha in configs/preflight_allow.yaml (our own page code and prose, read by a person), and
   prints each; keep page code compact so no new blob needs listing.
 - **P09 (MIRAI diagnosis, Dec 18).** [The plan](prompts/P09_diagnosis.md) and decisions
-  140–149 supersede P06 where they differ. This is exploratory work after submission.
+  140–154 supersede P06 where they differ. This is exploratory work after submission.
   Fit on train and fit, choose L on train, and evaluate on dev only. Keep the submitted
   article and the frozen evaluation unchanged. There are no Tiny Aya P09 results yet.
   - Follow [Diagnosis (P09)](docs/runbook.md#diagnosis-p09) and `lift diagnose --help`.
     Job 1 reduces the two token positions to readings and saves the stock preamble check.
+    Each run records timing separately under `outputs/metrics/diagnosis/timing/`.
+    Decisions 152–154 fix the follow-up dev analyses before extraction.
     The laptop runs `tables`, checks CAST and registers the layer candidates and gate swap.
     Job 2 runs `pick-layer` and `castreq`. A person reviews the train table and records L
     before job 3 runs the direction interventions. Stop on a failed rule. The gate swap

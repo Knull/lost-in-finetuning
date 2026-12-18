@@ -47,6 +47,7 @@ from typing import Any
 
 import numpy as np
 
+from lift.diagnose import timing
 from lift.paths import output_dir
 
 SENTINEL = "LIFTSENTINEL"
@@ -331,7 +332,8 @@ def load_cell(path: Path) -> Cell:
 
 
 def collect_cell(variant: Any, prompts: Sequence[Any], *, set_name: str, lang: str, split: str,
-                 preamble: bool = True, batch_size: int = 16, resume: bool = True) -> Path:
+                 preamble: bool = True, batch_size: int = 16, resume: bool = True,
+                 costs: timing.Record | None = None) -> Path:
     """Collect and store one cell of ``variant`` (a LoadedVariant with a plain model) for PromptRecords;
     returns the file. A file already made from the same model, template, precision and prompts is kept."""
     if split == "final" or any(p.split == "final" for p in prompts):
@@ -340,21 +342,35 @@ def collect_cell(variant: Any, prompts: Sequence[Any], *, set_name: str, lang: s
         raise ValueError(f"{variant.spec.name} is a wrapper variant: activations are read from plain models")
     if not prompts:
         raise ValueError(f"no {split} prompts for {set_name}_{lang}")
-    tok = variant.tokenizer
-    template = template_of(tok, preamble=preamble)
-    rows = [encode(tok, p.text, preamble=preamble) for p in prompts]
+    row = timing.cell(costs, set_name, lang, split, preamble=preamble, prompts=len(prompts))
+    with timing.measure(row, "tokenize"):
+        tok = variant.tokenizer
+        template = template_of(tok, preamble=preamble)
+        rows = [encode(tok, p.text, preamble=preamble) for p in prompts]
+    if row is not None:
+        row["tokens"] = sum(map(len, rows))
     info = {**provenance(variant, preamble=preamble), "set": set_name, "lang": lang, "split": split,
             "pids": [p.pid for p in prompts], "prompt_keys": [prompt_key(r) for r in rows],
             "suffix_tokens": len(template.suffix_ids), "store": store_dtype(variant.dtype)}
     path = cell_path(variant.spec.name, set_name, lang, split, preamble=preamble)
-    if resume and path.is_file():
-        try:
-            held = read_info(path)
-        except ValueError:
-            held = {}
-        if all(held.get(k) == v for k, v in info.items()):
-            return path
-    arrays = collect_ids(variant.model, rows, template, pad_id=tok.pad_token_id, device=variant.device,
-                         batch_size=batch_size)
+    with timing.measure(row, "activation_check"):
+        held = {}
+        if resume and path.is_file():
+            try:
+                held = read_info(path)
+            except ValueError:
+                pass
+        hit = all(held.get(k) == v for k, v in info.items())
+    if row is not None:
+        row["activation_cache_hit"] = hit
+    if hit:
+        return path
+    with timing.measure(row, "extract", device=variant.device):
+        arrays = collect_ids(variant.model, rows, template, pad_id=tok.pad_token_id, device=variant.device,
+                             batch_size=batch_size)
+    if row is not None:
+        row["extract_seconds_per_prompt"] = row["extract_seconds"] / len(rows)
+        row["batches"] = (len(rows) + batch_size - 1) // batch_size
     info.update(n_layers=int(arrays[POSITIONS[0]].shape[1]), hidden=int(arrays[POSITIONS[0]].shape[2]))
-    return save_cell(path, arrays, info)
+    with timing.measure(row, "activation_save"):
+        return save_cell(path, arrays, info)

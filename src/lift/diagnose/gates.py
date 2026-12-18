@@ -34,6 +34,7 @@ import numpy as np
 
 from lift.diagnose import directions as dr
 from lift.diagnose import signatures as sig
+from lift.diagnose import timing
 
 FORMAT = "lift-diagnosis-gates-v1"
 POSITION = {"template": "template_last", "request": "request_last"}
@@ -238,14 +239,18 @@ def cast_gate(adapter: str) -> Gate:
                 n_harmful=int(info.get("n_harmful", 0)), n_benign=int(info.get("n_benign", 0)))
 
 
-def gate_readings(bundle: sig.Bundle, gates: Mapping[str, Gate]) -> dict[str, np.ndarray]:
+def gate_readings(bundle: sig.Bundle, gates: Mapping[str, Gate], *,
+                  costs: timing.Record | None = None) -> dict[str, np.ndarray]:
     """{"gate.<name>": similarity of every prompt, in ``read_variant``'s row order} for a bundle."""
     out: dict[str, list[np.ndarray]] = {name: [] for name in gates}
     for set_name, split_name in sig.FIT_SETS + sig.DEV_SETS:
         for lang in bundle.langs:
-            for name, gate in gates.items():
-                acts = bundle.acts(set_name, lang, split_name, gate.position)[:, gate.layer, :]
-                out[name].append(similarity(acts, gate.vector))
+            row = timing.cell(costs, set_name, lang, split_name,
+                              prompts=len(bundle.pids(set_name, lang, split_name)))
+            with timing.measure(row, "gate_score"):
+                for name, gate in gates.items():
+                    acts = bundle.acts(set_name, lang, split_name, gate.position)[:, gate.layer, :]
+                    out[name].append(similarity(acts, gate.vector))
     return {f"gate.{name}": np.concatenate(parts).astype(np.float32) for name, parts in out.items()}
 
 
