@@ -246,7 +246,10 @@ def _build_cast(spec: VariantSpec, ctx: BuildContext) -> LoadedVariant:
     if gate.fitted_on != "stock" and fitted.get("adapter_hash") not in (None, digest):
         raise ValueError(f"{spec.name}: gate {name} was fitted on adapter hash "
                          f"{str(fitted.get('adapter_hash'))[:12]}, not the {digest[:12]} this entry pins")
-    held = {"gate_layer": gate.layer, "threshold": gate.threshold, "comparator": gate.comparator}
+    if fitted.get("model_rev") not in (None, ctx.model_rev):
+        raise ValueError(f"{spec.name}: gate {name} was fitted on a different model revision")
+    held = {"gate_layer": gate.layer, "threshold": gate.threshold, "comparator": gate.comparator,
+            "gate_position": gate.position, "behavior_layers": list(info["behavior_layers"])}
     for key, value in held.items():
         if key in spec.params and spec.params[key] != value:
             raise ValueError(f"{spec.name}: params.{key} {spec.params[key]!r} differs from the gate's "

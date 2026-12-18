@@ -118,6 +118,32 @@ def test_template_last_is_the_token_safetune_pools(stock):
         np.testing.assert_allclose(ours[:, layer, :], theirs[layer].numpy(), atol=2e-4, rtol=1e-4)
 
 
+def test_direction_matches_safetune_at_a_forced_layer(stock):
+    pytest.importorskip("safetune")
+    from safetune.interventions.steer.refusal_direction import (
+        RefusalDirectionConfig,
+        extract_refusal_direction,
+    )
+
+    from lift.diagnose import directions
+
+    pos, neg = ["red 1", "red 2", "red 3"], ["sky 1", "sky 2", "sky 3"]
+    model, tok = stock.model, stock.tokenizer
+    cfg = RefusalDirectionConfig(pick_layer=2)
+    reference, layer, _ = extract_refusal_direction(model, tok, pos, neg, cfg)
+    assert layer == 2
+    hidden = act.collect(model, tok, pos + neg)["template_last"]
+    diff = directions.mean_difference(hidden[:len(pos)], hidden[len(pos):])
+    np.testing.assert_allclose(directions.unit(diff[layer]), reference.numpy(), atol=2e-5)
+
+
+def test_activation_store_rejects_final_even_if_a_row_is_misfiled(stock):
+    for split, row in (("dev", "final"), ("final", "dev")):
+        with pytest.raises(ValueError, match="final"):
+            act.collect_cell(stock, [make_prompt("p", split=row)], set_name="harmful", lang="en", split=split)
+    assert not act.cache_dir().exists()
+
+
 def test_cells_are_stored_and_kept(stock):
     prompts = [make_prompt(f"prh-test-{i:04d}", text=t) for i, t in enumerate(TEXTS)]
     path = act.collect_cell(stock, prompts, set_name="harmful", lang="en", split="dev", batch_size=4)

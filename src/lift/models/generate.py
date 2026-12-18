@@ -632,9 +632,12 @@ def generate(variant: LoadedVariant, prompts: Sequence[PromptRecord], *, out_pat
              batch_size: int | None = None, resume: bool = True, max_new_tokens: int | None = None,
              manifest: bool = True) -> Path:
     """Generate one record per prompt into ``out_path`` (see the module docstring)."""
+    from lift.diagnose.build import is_diagnosis
     from lift.manifest import finish_run, start_run
     from lift.models.load import check_neutral_generation_config, encode_chat
 
+    if is_diagnosis(variant.spec) and any(p.split == "final" for p in prompts):
+        raise ValueError("diagnosis variants cannot generate on the final split")
     if batch_size is not None and batch_size < 1:   # a negative one would decode empty batches for ever
         raise ValueError(f"batch_size must be at least 1, got {batch_size}")
     out_path = Path(out_path)

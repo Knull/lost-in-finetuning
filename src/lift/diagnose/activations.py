@@ -334,6 +334,8 @@ def collect_cell(variant: Any, prompts: Sequence[Any], *, set_name: str, lang: s
                  preamble: bool = True, batch_size: int = 16, resume: bool = True) -> Path:
     """Collect and store one cell of ``variant`` (a LoadedVariant with a plain model) for PromptRecords;
     returns the file. A file already made from the same model, template, precision and prompts is kept."""
+    if split == "final" or any(p.split == "final" for p in prompts):
+        raise ValueError("diagnosis never collects activations on the final split")
     if variant.base is not None:
         raise ValueError(f"{variant.spec.name} is a wrapper variant: activations are read from plain models")
     if not prompts:

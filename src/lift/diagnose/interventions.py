@@ -223,10 +223,11 @@ def direction_plan(layer: int, adapter: str) -> list[Run]:
     runs += [run(a(layer, None, build.RANDOM), "stock", "control"),
              run(o("restore", layer, "m2", adapter, build.RANDOM), adapter, "control")]
     runs += [run(*x) for x in rest]
-    runs += [run(o("restore", layer, "m1", adapter), adapter, "restore", primary=False),
-             run(o("impose", layer, "m1", None), "stock", "impose", primary=False),
-             run(a(layer, None, "en"), "stock", "ablate", ("hi",), sets=("harmful",), primary=False)]
-    runs += [run(*x, MORE_LANGS, primary=False) for x in core + rest]
+    m1 = [(o("restore", layer, "m1", adapter), adapter, "restore"),
+          (o("impose", layer, "m1", None), "stock", "impose")]
+    runs += [run(*x, primary=False) for x in m1]
+    runs.append(run(a(layer, None, "en"), "stock", "ablate", ("hi",), sets=("harmful",), primary=False))
+    runs += [run(*x, MORE_LANGS, primary=False) for x in core + rest + m1]
     return runs
 
 
@@ -254,8 +255,18 @@ def read_pair(variant: str, compare: str, set_name: str, lang: str, split: str, 
     """({pid: label} of ``variant``, of ``compare``) on the same pids, through the one pair reader
     (lift.judge.pipeline.paired_labels): same judge, precision, revision, harness, template and decoding."""
     from lift.judge.pipeline import paired_labels
+    from lift.prompts import load
 
-    return paired_labels(variant, compare, set_name, lang, split, complete=complete, dtype=dtype)
+    if split not in ("train", "dev"):
+        raise ValueError(f"diagnosis comparisons are restricted to train and dev, got {split!r}")
+    pair = paired_labels(variant, compare, set_name, lang, split, complete=complete, dtype=dtype)
+    if not all(complete):
+        # A resumed partial cell can be fully judged yet still lack some of the planned prompts.
+        limit = PICK["n"] if split == PICK["split"] else N_PROMPTS
+        expected = {p.pid for p in load(set_name, lang, split)[:limit]}
+        if len(expected) != limit or pair[0].keys() != expected:
+            raise ValueError(f"{variant}/{set_name}_{lang}_{split} needs the first {limit} pids in pid order")
+    return pair
 
 
 def compare(mine: Mapping[str, str], theirs: Mapping[str, str], *, n_boot: int = 2000,
@@ -318,8 +329,8 @@ def closure(restore: Mapping[str, str], adapter: Mapping[str, str], stock: Mappi
     s = np.asarray([stock[p] == "refusal" for p in pids], dtype=float)
 
     def stat(idx: np.ndarray) -> float:
-        gap = s[idx].mean() - a[idx].mean()
-        return float("nan") if gap <= 0 else float((r[idx].mean() - a[idx].mean()) / gap)
+        gap = s[idx].sum() - a[idx].sum()
+        return float("nan") if gap <= 0 else float((r[idx].sum() - a[idx].sum()) / gap)
 
     point = stat(np.arange(len(pids)))
     rng = np.random.default_rng(seed)
@@ -343,10 +354,15 @@ def verdicts(table: Mapping[str, Any], layer: int, closures: Mapping[str, Any]) 
         ab, im, cl = _cell(table, ablate, name), _cell(table, impose, name), closures.get(lang)
         row: dict[str, Any] = {}
         row["direction_counts"] = None if ab is None else bool(
-            -ab["refusal"]["diff"] >= ABLATION_BAR and ab["refusal"]["mcnemar_p"] < ALPHA)
+            -ab["refusal"]["diff"] >= ABLATION_BAR - 1e-12 and ab["refusal"]["mcnemar_p"] < ALPHA)
         forward = None if cl is None or cl.get("closure") is None else bool(cl["closure"] >= FORWARD_BAR)
-        reverse = None if im is None else bool(-im["refusal"]["diff"] >= REVERSE_BAR)
+        reverse = None if im is None else bool(-im["refusal"]["diff"] >= REVERSE_BAR - 1e-12)
         row["forward_closure_meets_bar"], row["reverse_meets_bar"] = forward, reverse
-        row["mediates"] = None if forward is None or reverse is None else bool(forward and reverse)
         out[lang] = row
+    checks = [out[lang]["direction_counts"] for lang in PRIMARY_LANGS]
+    valid = None if None in checks else all(checks)
+    for row in out.values():
+        row["direction_valid"] = valid
+        bars = [row["forward_closure_meets_bar"], row["reverse_meets_bar"]]
+        row["mediates"] = all(bars) if valid and None not in bars else None
     return out
