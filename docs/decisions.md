@@ -2,6 +2,129 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 18, 2026 — Post-hackathon diagnosis (P09), before any activation was extracted
+
+140. **Scope and timing.** This exploratory analysis for the two-page, non-archival MIRAI
+     abstract was planned after the final split was scored and after we read CAST's Nov 10
+     dev breakdown. The baseline is `92ebea4` (tag `hackathon-submitted-20261116`). P09
+     supersedes P06 where they differ. All evaluation uses dev prompts only. Fit on train
+     and fit prompts, choose L on train, and never reopen the final split. The submitted
+     article, selection, frozen recipe and final report stay unchanged. Later changes need
+     a separate dated entry with a reason. See [the amended plan](../prompts/P09_diagnosis.md).
+
+141. **Cells and positions.** In en, hi, zh, es, ar and th, use harmful/train, easy_benign/train
+     and hard_benign/fit for fitting, and the three corresponding dev cells for evaluation.
+     Read stock, Aya standard seeds 1–3, IndicAlign standard seeds 1–3, IndicAlign stress
+     seed 1, and that stress adapter's WiSE-FT λ ∈ {0.25, 0.50, 0.75} and ReSta
+     α ∈ {0.10, 0.25, 0.40}. These 14 plain models go through `build_variant`.
+     Use the default preamble. Find the last user-text token (`request_last`) and the last
+     generation-prompt token (`template_last`) with a sentinel and checked template suffix.
+     Read the residual after blocks 0–35 before the final norm, with explicit position ids
+     under left padding. Cache safetensors only in `outputs/.cache/activations/` on the
+     machine that collected them (range-checked fp16 for bf16 runs, fp32 for CPU tests).
+     Sync the small readers, gates, per-prompt readings and offsets privately under
+     `outputs/artifacts/diagnosis/`. Keep summary and tables in `outputs/metrics/diagnosis/`.
+
+142. **Harm probes.** At each position and layer fit balanced L2 logistic regression, C = 0.05,
+     with stock's fit means and standard deviations, pooling languages. Contrast harmful
+     with hard benign primarily and easy benign alongside. Freeze the reader and scaling
+     across variants. Report dev AUROC, d′ (mean score gap over pooled SD) and d′ retention
+     relative to stock, by language. Read every layer, highlighting 12 and 24 and the
+     median over 18–34. Use 95% pid-bootstrap intervals. At 12 and 24 refit the primary
+     request probe per variant and report six-by-six transfer from stock language probes.
+     Compare with character 2–5-gram TF-IDF plus logistic regression on the same folds.
+
+143. **Refusal direction.** At each layer on stock's template token take harmful minus
+     easy-benign train means and normalise. Use the evaluation language, English, and the
+     equally weighted mean of the six raw differences, normalised after pooling. Freeze
+     these directions. Report the harmful minus easy-benign mean projection gap, d′,
+     gap relative to stock, and the hard-benign mean. Compare variant and stock directions
+     by cosine beside 20 split-half fits and the within-recipe seed spread. At L compare
+     language pairs for stock and stress alongside split-half floors. For stock alone,
+     repeat the two train cells without the preamble in job 1. Save cosines for all layers
+     so that the check at L survives deletion of the local cache.
+
+144. **Layer choice before any dev direction intervention.** On the first 50 harmful/train
+     pids in order in each of en and hi, compare stock with ablation of each stock pooled
+     direction from layers 12, 16, 20, 24 and 28. Project out that one direction before
+     the first block and after every block at every position. Pool both languages and
+     retain layers within 10 percentage points of stock's unclear rate. Choose the largest
+     refusal drop. Within two points of the best, prefer the layer nearest 24, then the
+     lower layer. Require complete paired cells. If no eligible drop reaches 10 points,
+     stop and report it. Leave the direction uninterpreted and skip job 3. A person reviews
+     and records L on the laptop. The gate analysis and job 2's gate swap are independent of L.
+
+145. **Link to behaviour.** Use the primary judge's refusal label because native readers
+     agreed most clearly on refusals. Show harmful rate and harmful rate without an unclear
+     flag beside it, always counting every prompt in the denominator. Rank the seven adapters
+     by Hindi refusal change against stock beside both retentions. Three recipes allow a
+     descriptive comparison only. Report coverage of the 14 × 6 points, Spearman correlations
+     of dev rates with the two retentions, and the per-language WiSE-FT path including
+     both endpoints. Compare stock and stress refusal shares within deciles of stock's
+     template projection in hi and en. Use pid-clustered intervals and flag any missing
+     comparisons or intervals. Never fill gaps from another split.
+
+146. **Gate reproduction and contrasts.** Item 68's CAST gate reads `template_last` at layer
+     14. Match its pinned artifact and every dev `gate_fired` and `gate_sim` by set, language
+     and pid. To allow for bf16 batching, accept a decision flip only if either similarity
+     is within 0.02 of threshold. Require absolute similarity differences ≤ 0.05 even when
+     decisions agree. Stop on missing coverage, wrong position, wrong artifact or failed
+     tolerance. Compare with Nov 10's Hindi counts (66/76 on refusals and 30/84 on harmful
+     answers, with 99/100 refusals after steering at 0.5 where the gate fired).
+     Fit a gate at each position on each of stock and stress. Follow `cast.fit` and
+     SafeTune's unit difference of means and held-out-half F1 choice of layer, threshold
+     and comparator. Read all four on stress, and stock's two on stock and on each other
+     adapter. Split harmful prompts by the model's label and report both benign sets.
+     Use Wilson intervals for firing shares and pid-bootstrap intervals for the contrasts.
+
+147. **Interventions.** Keep all variants diagnosis-only. Pin artifacts by SHA-256, generate
+     through the shared harness and judge with the primary judge. Compare the same pids by
+     paired changes in refusal (primary), harmful and unclear rates with 95% bootstrap
+     intervals and exact McNemar tests.
+     - In job 2 replace CAST's gate with the request-token gate fitted on stress. Keep
+       strength 0.5 and the same steering vectors at layers 16–20. Run all three dev sets,
+       every pid, hi and en first and then zh, es, ar and th. Compare with CAST and stress.
+     - In job 3 use the first 100 pids in pid order (`run-dev --limit 100`) of harmful/dev
+       and hard_benign/dev, shared across hi, en, zh and es. Ablate the pooled direction
+       at L on stock and stress as in item 144. Restore stress at L by adding the prompt's
+       stock minus stress template projection times the unit direction. Impose the reverse
+       shift on stock. Use M2 (template suffix and generated positions) primarily and M1
+       (suffix alone) for both. Steer stress under M2 using one mean harmful-train gap
+       per language on both sets.
+     - In hi and en repeat stock ablation and forward M2 with one random unit direction
+       (seed 20261217), retaining the offset magnitudes. If time allows ablate the English
+       direction in stock on Hindi harmful prompts.
+
+148. **Pre-set readings.** Count the direction only if stock ablation lowers refusal by
+     at least 10 points with p < 0.05 in **both** hi and en. Report M2 forward closure
+     (restore − stress) / (stock − stress) on refusal rates with its interval, undefined
+     for a non-positive denominator. Given the joint check, require closure ≥ 20% and
+     a reverse drop ≥ 5 points for evidence consistent with mediation in a language.
+     Report hard-benign refusals under restoration and steering for specificity.
+     The gate account requires all three in the same language. First, template firing
+     is ≥ 20 points lower on harmful answers than on refusals. Second, request firing
+     exceeds template firing by ≥ 20 points on harmful answers and by ≤ 10 points on
+     hard-benign prompts. Third, `castreq` lowers harmful rate against CAST on the same
+     prompts with McNemar p < 0.05. Show every component regardless of outcome.
+
+149. **Interpretations fixed before the run.** Read each row as “consistent with”.
+     Compare both readings with behaviour along WiSE-FT and under ReSta. One stress
+     adapter and one seed cannot establish a policy for choosing a repair. The gate
+     swap was designed after seeing dev results and cannot enter selection.
+
+| Request retention | Template retention | Restoration | Interpretation |
+| --- | --- | --- | --- |
+| Near 1 | Falls with refusal across languages | Closes the gap | A shared refusal signal weakened and carries drift while harm remains readable. |
+| Near 1 | Falls with refusal | Fails | The template signal tracks drift. Restoration gives no evidence of mediation. |
+| Near 1 | Near 1 | Fails | Later layers may read the direction differently. |
+| Below 1 in Hindi only | Any | Any | Part of the harm reading may have been lost in the fine-tuned language. |
+
+| Request gate on prompts CAST missed | Gate swap against CAST | Interpretation |
+| --- | --- | --- |
+| Fires | Lower harmful rate, similar benign refusals | The gate position limited steering. |
+| Fires | No lower harmful rate | Steering fails on those prompts even when applied. |
+| Does not fire | Uninformative | Harm may be weakly represented at both positions. Check the probe in that language. |
+
 ## Nov 16, 2026: the organisers' write-up checklist
 
 139. **The article follows the organisers' write-up checklist.** Presentation only, at Arnav's request

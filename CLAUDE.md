@@ -75,7 +75,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
   utility.py    utility pairs, verdicts, win rate, Hindi fidelity                 <- P03
   gates.py      Gates 1 and 2                                                     <- P03
   repair/       wiseft resta cast build settings sweep select breakdown           <- P05
-  diagnose/     activations signatures                                            <- P06
+  diagnose/     activations directions signatures gates hooks build interventions pipeline report <- P09
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -342,5 +342,20 @@ six languages, so pairing, splitting and clustering all go by pid.
   Decision 115: `lift publish preflight` passes model-output windows only in the history blobs listed
   by path and sha in configs/preflight_allow.yaml (our own page code and prose, read by a person), and
   prints each; keep page code compact so no new blob needs listing.
-- **Everything else is a stub.** `prompts/README.md` has the run order, the schedule and what
-  each prompt delivers.
+- **P09 (MIRAI diagnosis, Dec 18).** [The plan](prompts/P09_diagnosis.md) and decisions
+  140–149 supersede P06 where they differ. This is exploratory work after submission.
+  Fit on train and fit, choose L on train, and evaluate on dev only. Keep the submitted
+  article and the frozen evaluation unchanged. There are no Tiny Aya P09 results yet.
+  - Follow [Diagnosis (P09)](docs/runbook.md#diagnosis-p09) and `lift diagnose --help`.
+    Job 1 reduces the two token positions to readings and saves the stock preamble check.
+    The laptop runs `tables`, checks CAST and registers the layer candidates and gate swap.
+    Job 2 runs `pick-layer` and `castreq`. A person reviews the train table and records L
+    before job 3 runs the direction interventions. Stop on a failed rule. The gate swap
+    can be reported even if no layer qualifies.
+  - Keep `outputs/.cache/activations/` local to the GPU machine. The private sync carries
+    `outputs/artifacts/diagnosis/` and `outputs/metrics/diagnosis/`. Commit only registry
+    pins when registering variants. Never publish directions, offsets or model outputs.
+    `diag_ablate`, `diag_offset` and `diag_cast` are excluded from the repair sweep,
+    selection and final split. No diagnosis table goes into the article's report.
+  - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA. F1–F5 wait for
+    the first job's readings. The earlier prompt sequence is in `prompts/README.md`.

@@ -1,4 +1,147 @@
-# Runbook: from the dev sweep to the submission
+# Runbook
+
+## Diagnosis (P09)
+
+Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
+steps below are historical. Leave the final split, frozen recipe, submitted report and
+article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
+[decisions 140–149](decisions.md). Stop on any failed check or unexpected number.
+
+### Prepare the laptop
+
+Use Python 3.12, the existing Colab CLI setup in [colab/README.md](../colab/README.md),
+and access to the private runs repo, model and adapters. The laptop needs NumPy, SciPy,
+scikit-learn and safetensors for the readings. The remote installs the pinned GPU stack.
+Run these blocks separately in PowerShell. Check each exit status before going on.
+
+```powershell
+git switch p09-diagnosis
+python -m pip install -e ".[sync,eval,dev]" safetensors
+lift diagnose --help
+git status --short --branch
+git push origin p09-diagnosis
+```
+
+Each job checks out the **pushed ref**. Keep the same private `LIFT_RUNS_REPO` across
+all three jobs and both registrations. The runner pushes after each work line. Resolve
+sync conflicts before reading or registering anything.
+
+### Job 1 — Collect and reduce the activations
+
+```powershell
+lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose run"
+```
+
+This one session covers stock, seven adapters and the stress adapter's six weight-space
+repairs. It fits the frozen readers and four gates, checks stock without the preamble and
+writes per-variant readings. Raw activations in `outputs/.cache/activations/` never sync.
+Stock and stress stay on that VM. Other caches are discarded after reduction unless
+`--keep` was supplied. The private sync includes `outputs/artifacts/diagnosis/` and
+`outputs/metrics/diagnosis/`. A repeat can reuse completed readings with matching pins.
+Do not refit to get past an unexpected result.
+
+### Laptop — Check CAST and register the first variants
+
+```powershell
+lift sync pull
+lift diagnose tables
+```
+
+Read `tables.json`, `gates.json` and `summary.md` in `outputs/metrics/diagnosis/`. Confirm
+14 variants, check `not_read` and inspect every `missing_cells` entry. A missing judged
+dev cell reduces coverage of the behaviour analysis. In particular, check the later
+standard seeds. A genuinely absent dev cell can be made with the usual
+`lift run-dev --variant NAME --sets SET --langs LANG` on the GPU, followed by a pull
+and fresh tables. Investigate stale cells separately. Never substitute scores from
+another split. Leave F1–F5 until the first numbers exist.
+
+Require `cast_reproduced.ok` in `gates.json`. Match all 18 dev cells by pid, including
+both `gate_fired` and `gate_sim`. Every flip must be within 0.02 of threshold on at least
+one reading. The maximum absolute similarity change is 0.05. Missing records, a failed
+check or a changed CAST artifact block registration. Compare the Hindi counts against
+decision 146. If the check passes, register the five candidates and the gate swap.
+
+```powershell
+lift diagnose register
+lift diagnose interventions --only castreq --all --dry-run
+git diff -- configs/variants.yaml
+python -m pytest -q
+ruff check .
+git add -- configs/variants.yaml
+git commit -m "Register the P09 layer candidates and request-token gate"
+git push origin p09-diagnosis
+```
+
+For both registrations verify that Git uses Knull and stage only the registry. Leave
+the private files in the runs repo. Commit only after the offline checks pass.
+
+### Job 2 — Choose the layer on train and run the gate swap on dev
+
+```powershell
+lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose pick-layer; lift diagnose interventions --only castreq --all"
+```
+
+The first stage runs stock and five ablations on the first 50 harmful/train pids in
+each of en and hi. The second runs `castreq` on every dev pid in all three sets and
+six languages. The gate swap needs no L. Without `--all` it covers only hi and en.
+
+### Laptop — Review the table and approve L
+
+```powershell
+lift sync pull
+lift diagnose pick-layer --read
+```
+
+Review `outputs/metrics/diagnosis/pick_layer.json` and the printed table. Require 100
+paired train rows per candidate. An incomplete table needs its missing cells. If the
+rule says **stop**, leave L unset, run `lift diagnose report` for the gate results
+and skip job 3. Do not choose a substitute layer. Only after a person approves the
+rule's choice, run the next block. It reads that layer number from the reviewed table.
+
+```powershell
+$pick = Get-Content -Raw outputs/metrics/diagnosis/pick_layer.json | ConvertFrom-Json
+if ($pick.status -ne 'chosen') { throw 'No layer was chosen' }
+lift diagnose register --layer $pick.layer
+lift diagnose interventions --only direction --all --dry-run
+lift sync push
+git diff -- configs/variants.yaml
+python -m pytest -q
+ruff check .
+git add -- configs/variants.yaml
+git commit -m "Register P09 direction interventions at approved layer $($pick.layer)"
+git push origin p09-diagnosis
+```
+
+Check that the private push sent `layer.json` and the offsets under
+`outputs/artifacts/diagnosis/offsets/`. The Git registry pins the artifacts by SHA-256.
+
+### Job 3 — Run the directions at the approved layer
+
+```powershell
+lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose interventions --only direction --all"
+```
+
+The full plan is 65 cells, each using the first 100 pids in pid order as in
+`run-dev --limit 100`. The two masks cover hi, en, zh and es. Random controls use
+hi and en. The English-direction check uses Hindi harmful prompts. The direction-only
+flag keeps the previous job's gate swap out of this one.
+
+### Laptop — Read the comparisons
+
+```powershell
+lift sync pull
+lift diagnose tables
+lift diagnose report
+```
+
+Read `outputs/metrics/diagnosis/summary.md` alongside `interventions.json`. Check missing
+cells, paired denominators, both primary ablations, closure intervals, hard-benign
+refusals and all three gate conditions per language. Compare the stock preamble cosines
+at L in `variants/stock.json`. Privately compare 20 Hindi and 20 English intervention
+outputs with the judge's refusal labels. Keep outputs, judge text and direction files
+out of Git and public logs. Report the findings as exploratory.
+
+## Historical runbook from the dev sweep to submission
 
 Written Nov 10 (early morning), with `main` at the article reframing commit. It lists what a
 person runs, in order, from the end of the dev sweep to the Nov 13 submission. Times for steps
