@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from lift.diagnose import activations as act
-from lift.diagnose import build, timing
+from lift.diagnose import build, multiplicity, timing
 from lift.diagnose import gates as gt
 from lift.diagnose import interventions as iv
 from lift.diagnose import signatures as sig
@@ -469,25 +469,32 @@ def adapters_table(readings: Mapping[str, sig.Readings], sig1: Mapping[str, Any]
     return sorted(rows, key=lambda r: (r.get("refusal_change") is None, r.get("refusal_change") or 0.0))
 
 
+def checked_readings(adapter: str, cast_variant: str,
+                     dtype: str) -> tuple[dict[str, sig.Readings], list[str]]:
+    """Check every available variant against the current registry, precision and three artifacts."""
+    names = weight_variants(adapter)
+    not_read = [n for n in names if not sig.readings_path(n).is_file()]
+    if STOCK in not_read:
+        raise FileNotFoundError(f"{sig.readings_path(STOCK)} is not here: `lift sync pull` after `lift "
+                                "diagnose run`")
+    readings = {n: sig.load_readings(n) for n in names if n not in not_read}
+    fit_sha, gates_sha = sha256_of(sig.fit_path()), sha256_of(gt.gates_path())
+    cast_sha = _pinned_cast(adapter, cast_variant)
+    for name, r in readings.items():
+        if r.variant != name or not _current(r, dtype, fit_sha, gates_sha, cast_sha):
+            raise ValueError(f"{name} has stale readings. Check the model, dtype and artifacts before "
+                             "running lift diagnose run again")
+    return readings, not_read
+
+
 def tables(adapter: str, cast_variant: str, *, dtype: str | None = None, n_boot: int = sig.N_BOOT,
            seed: int = 0) -> dict[str, Any]:
     """Signatures 1 to 4 and the link, written under outputs/metrics/diagnosis/. Returns an index of what
     was written and what could not be read."""
     from lift import config
 
-    names = [n for n in weight_variants(adapter) if sig.readings_path(n).is_file()]
-    if STOCK not in names:
-        raise FileNotFoundError(f"{sig.readings_path(STOCK)} is not here: `lift sync pull` after `lift "
-                                "diagnose run`")
-    not_read = [n for n in weight_variants(adapter) if n not in names]
-    readings = {n: sig.load_readings(n) for n in names}
-    fit_sha, gates_sha = sha256_of(sig.fit_path()), sha256_of(gt.gates_path())
-    cast_sha = _pinned_cast(adapter, cast_variant)
-    precision = dtype or config.get("generation.dtype")
-    for name, r in readings.items():
-        if r.variant != name or not _current(r, precision, fit_sha, gates_sha, cast_sha):
-            raise ValueError(f"{name} has stale readings. Check the model, dtype and artifacts before "
-                             "running lift diagnose run again")
+    readings, not_read = checked_readings(adapter, cast_variant, dtype or config.get("generation.dtype"))
+    names = list(readings)
     stock = readings[STOCK]
     sig1 = {n: sig.signature1(r, stock, n_boot=n_boot, seed=seed) for n, r in readings.items()}
     sig2 = {n: sig.signature2(r, stock, n_boot=n_boot, seed=seed) for n, r in readings.items()}
@@ -693,5 +700,6 @@ def read_interventions(adapter: str, cast_variant: str, *, dtype: str | None = N
             closures[lang] = iv.closure(mine, theirs, base, n_boot=n_boot, seed=seed)
         table["verdicts"] = iv.verdicts(table, layer, closures)
     table["closures"] = closures
+    table["mcnemar_family"] = multiplicity.intervention_family(table, castreq)
     sig.write_json(sig.metrics_path("interventions.json"), table)
     return table

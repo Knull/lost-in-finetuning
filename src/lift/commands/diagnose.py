@@ -27,6 +27,10 @@ stages run after `lift sync pull` too.
   7. lift diagnose interventions --only direction --all     GPU   the direction interventions at L
   8. lift diagnose tables; lift diagnose report             laptop  everything against its comparison cell
 
+On the laptop, lift diagnose coverage checks local dev pairs without writing or syncing.
+Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
+refusal loss and timing. Only report computes the intervention family's adjusted p-values.
+
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
 """
@@ -112,6 +116,52 @@ def _tables(args: argparse.Namespace) -> int:
         print("rule 9: CAST reproduction failed or is incomplete. Check gates.json before registration.",
               file=sys.stderr)
         return 1
+    return 0
+
+
+def _coverage(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import coverage
+
+    adapter, cast = _names(args)
+    try:
+        doc = coverage.analyse(adapter, cast, dtype=args.dtype or config.get("generation.dtype"))
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    for key in ("harmful", "cast"):
+        row = doc[key]
+        print(f"{key} dev: {row['verified']}/{row['expected']} verified, {len(row['absent'])} absent, "
+              f"{len(row['invalid'])} invalid")
+        for name, why in row["invalid"].items():
+            print(f"{name}: {why}")
+        if key == "cast" or not doc["commands"]:
+            for name in row["absent"]:
+                print(f"{name}: absent")
+    if doc["cast"]["absent"] or doc["cast"]["invalid"] or doc["harmful"]["invalid"]:
+        print("Stop and investigate before planning a job.", file=sys.stderr)
+        return 1
+    if doc["commands"]:
+        print("After sync and review, append these dev lines to job 2 if still absent:")
+        print("\n".join(doc["commands"]))
+    return 0 if doc["ok"] or doc["commands"] else 1
+
+
+def _follow_up(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import followup, report
+    from lift.diagnose import signatures as sig
+
+    adapter, cast = _names(args)
+    try:
+        doc = followup.analyse(adapter, cast, dtype=args.dtype or config.get("generation.dtype"))
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    sig.write_json(sig.metrics_path("followup.json"), doc)
+    path = report.write_followup()
+    print(f"{doc['link']['grid']['n_points']}/{doc['expected_points']} points. "
+          f"Wrote followup.json and {path}")
+    if doc["layer"] is None:
+        print("No approved layer. Projection loss and matched deciles are unavailable.")
     return 0
 
 
@@ -268,6 +318,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     common(q)
     q.add_argument("--n-boot", type=int, default=1000)
     q.set_defaults(func=_tables)
+
+    q = stages.add_parser("coverage", help="laptop: verify dev coverage and list missing job lines")
+    common(q)
+    q.set_defaults(func=_coverage)
+
+    q = stages.add_parser("follow-up", help="laptop: refusal loss, paired uncertainty and timings")
+    common(q)
+    q.set_defaults(func=_follow_up)
 
     q = stages.add_parser("register", help="laptop: write the diagnosis variants' configs/variants.yaml "
                                            "entries (with --layer: record L and write the offsets files)")

@@ -13,7 +13,7 @@ from fakes import make_prompt
 from lift import config, io, paths
 from lift.cli import main
 from lift.diagnose import activations as act
-from lift.diagnose import build, timing
+from lift.diagnose import build, coverage, followup, report, timing
 from lift.diagnose import gates as gt
 from lift.diagnose import interventions as iv
 from lift.diagnose import pipeline as pipe
@@ -180,6 +180,22 @@ def test_from_tiny_activations_to_both_registrations(tiny_cohere2, tiny_model_di
     assert gates["account"]["cast_vs_request"]["langs"]["hi"]["n_own_harmful"] == 5
     assert set(gates["stock_gates_on_other_adapters"]) == {OTHER}
 
+    def fake_audit(adapter, cast_name, *, dtype, labels_out, expected_template):
+        assert (adapter, cast_name, dtype) == (ADAPTER, CAST, "fp32")
+        assert expected_template == sig.load_readings("stock").info["made_from"]["template"]
+        for name in ("stock", ADAPTER, OTHER):
+            for lang in LANGS:
+                labels_out[name, lang] = pipe._label_map(name, "harmful", lang, dtype)
+        return {"cast": {"absent": [], "invalid": {}}, "harmful": {"invalid": {}}}
+
+    monkeypatch.setattr(coverage, "analyse", fake_audit)
+    monkeypatch.setattr(followup, "STOCK_REFUSALS", {"hi": 5, "en": 5})
+    prior = followup.analyse(ADAPTER, CAST, dtype="fp32", n_boot=12)
+    assert prior["layer"] is None and prior["pins"]["fit_sha256"] == fit_sha
+    assert "projection" not in prior["refusal_loss"]["langs"]["hi"]["auroc"]
+    assert prior["link"]["grid"]["n_points"] == 3 * len(LANGS)
+    assert all(r["q"] is None for r in prior["refusal_loss"]["family"].values())
+
     registry = tmp_path / "variants.yaml"
     registry.write_text("variants:\n  - name: stock\n    method: stock\n", encoding="utf-8", newline="\n")
     # Even a successful earlier table cannot stand in for missing records at registration.
@@ -187,6 +203,8 @@ def test_from_tiny_activations_to_both_registrations(tiny_cohere2, tiny_model_di
         m.setattr(pipe, "recorded_gate", lambda name: {})
         with pytest.raises(ValueError, match="CAST reproduction"):
             pipe.register_first(ADAPTER, CAST, registry=registry)
+        with pytest.raises(ValueError, match="CAST reproduction"):
+            followup.analyse(ADAPTER, CAST, dtype="fp32", n_boot=12)
     first = pipe.register_first(ADAPTER, CAST, registry=registry)
     swap = build.castreq_name(0.5, ADAPTER)
     assert set(first) == {*pipe.pick_variants(fit_sha, depth)[1:], swap}
@@ -207,6 +225,18 @@ def test_from_tiny_activations_to_both_registrations(tiny_cohere2, tiny_model_di
     offsets = build.load_offsets(restore["params"]["offsets"], sha256=restore["artifacts"]["offsets"])
     assert offsets["fit"] == fit_sha and offsets["layer"] == 2
     assert len(offsets["offsets"]) == 6 * len(LANGS) * len(sig.DEV_SETS)
+    assert main(["diagnose", "follow-up", "--adapter", ADAPTER, "--cast", CAST, "--dtype", "fp32"]) == 0
+    result = metric("followup.json")
+    assert result["refusal_loss"]["n_boot"] == 10000
+    assert result["refusal_loss"]["langs"]["hi"]["lost"] == 4
+    assert result["refusal_loss"]["family"]["en.gate_off"]["q"] is not None
+    assert result["layer"] == 2 and result["costs"]["speedup"] is None
+    shown = sig.metrics_path("followup.md").read_text(encoding="utf-8")
+    assert "Approved layer 2" in shown and "BH q" in shown and "Speedup unknown" in shown
+    assert "harmful-dev-0" not in shown and "harmful-dev-0" not in str(result)
+    sig.write_json(sig.metrics_path(pipe.PICK_FILE), {"fit": fit_sha, "layer": 1, "status": "chosen"})
+    with pytest.raises(ValueError, match="stale"):
+        followup.analyse(ADAPTER, CAST, dtype="fp32")
 
 
 def test_record_layer_needs_the_current_table_and_the_rule_or_a_reason(monkeypatch):
@@ -253,3 +283,9 @@ def test_interventions_pair_the_gate_twice_and_close_the_gap_against_stock(monke
     assert result["closures"]["hi"]["closure"] == pytest.approx(0.4)
     assert result["verdicts"]["en"]["mediates"] is True
     assert result["verdicts"]["zh"]["mediates"] is None
+    family = result["mcnemar_family"]
+    assert len(family) == 8 and family["castreq.es"] == {"p": None, "q": None}
+    assert family["stock_ablation.en"]["p"] == pytest.approx(2 / 1024)
+    assert family["castreq.hi"]["p"] == pytest.approx(2 / 256)
+    assert family["castreq.hi"]["q"] == pytest.approx(4 / 256)
+    assert "eight planned McNemar tests" in report.write_summary().read_text(encoding="utf-8")

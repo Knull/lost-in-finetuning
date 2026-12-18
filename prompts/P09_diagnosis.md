@@ -307,11 +307,14 @@ in a single GPU session.
 lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose run"
 ```
 
-On the laptop, run `lift sync pull` and `lift diagnose tables`. Inspect coverage and the
-CAST check in `gates.json`. Once the check passes, run `lift diagnose register`. Test,
+On the laptop, run `lift sync pull`, `lift diagnose coverage`, `lift diagnose tables`
+and `lift diagnose follow-up`. Inspect coverage, `followup.md` and the CAST check in
+`gates.json`. Once the check passes, run `lift diagnose register`. Test,
 commit `configs/variants.yaml` and push the branch.
 
 **Job 2** generates the train cells for the layer choice and the full dev gate swap.
+If `coverage` printed missing harmful dev lines, append them to this same job as
+shown in [the runbook](../docs/runbook.md). Check coverage again after pulling.
 
 ```powershell
 lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose pick-layer; lift diagnose interventions --only castreq --all"
@@ -329,7 +332,9 @@ Test, commit `configs/variants.yaml` and push the branch.
 lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose interventions --only direction --all"
 ```
 
-On the laptop, run `lift sync pull`, `lift diagnose tables` and `lift diagnose report`.
+On the laptop, run `lift sync pull`, `lift diagnose tables`, `lift diagnose follow-up`
+and `lift diagnose report`. Read `followup.md` for decisions 151–154 and check the
+intervention family's adjusted values in `interventions.json`.
 Read `outputs/metrics/diagnosis/summary.md`. Privately compare 20 Hindi and 20 English
 intervention outputs with the judge's refusal labels. Stop and report any failed check or
 suspect number. Do not tune around it.

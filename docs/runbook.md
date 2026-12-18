@@ -42,10 +42,21 @@ Do not refit to get past an unexpected result.
 
 ### Laptop — Check CAST and register the first variants
 
+After job 1 finishes and pushes, run these separately. Stop if a command fails.
+
 ```powershell
 lift sync pull
+lift diagnose coverage
 lift diagnose tables
+lift diagnose follow-up
 ```
+
+`coverage` is a read-only audit of the local files. It checks the 14 × 6 harmful dev
+cells against stock and the 18 original CAST dev cells against stress, including gate
+metadata. It can also run before the pull to preview missing files. Use the plan after
+the pull for job 2. A missing generation **and** judgement pair can be filled. A partial
+pair, stale provenance, invalid record or missing CAST cell needs investigation first.
+Presence of CAST logs alone cannot verify that the saved activations reproduce them.
 
 Read `timing_file` in each `outputs/manifests/diagnose_run-*.json` relative to `outputs/`.
 The full path is `outputs/metrics/diagnosis/timing/<run_id>.json`. Each invocation
@@ -61,9 +72,17 @@ Use successful runs for cost estimates and account for failed attempts separatel
   and `gate_score_seconds`. Count an activation cache hit only for the phases actually
   run. The variant totals already include those cells. Keep loading, fitting, auxiliary
   refits and wall time separate. See decision 151 before making any speed claim.
-- Decisions 152–154 specify follow-up laptop analyses using the saved readings and
-  paired dev records. The current `tables` command does not compute those additional
-  intervals or adjusted p-values. The projection comparison waits for approval of L.
+- Read `followup.md` in `outputs/metrics/diagnosis/`. Its source `followup.json`
+  holds the counts, intervals, unavailable results, artifact pins and per-run costs.
+  The historical generation clock excludes input tokenisation. Report absolute
+  phase times. A speedup from those clocks would compare different work.
+- Before L, `follow-up` checks the original hi/en stock refusal counts, compares
+  lost and retained refusals using CAST, lexical and request scores, and reports
+  the deep-layer summaries. After approval, rerun for the projection contrasts,
+  BH adjustment and matched deciles. The command checks the fit and train-table
+  hash behind L. No automatic layer selection takes place. The additional intervals
+  use 10,000 draws even when `tables` uses 1,000. Report the observed cell count,
+  valid draws and missing seeds alongside the correlations and Hindi ranks.
 
 Read `tables.json`, `gates.json` and `summary.md` in `outputs/metrics/diagnosis/`. Confirm
 14 variants, check `not_read` and inspect every `missing_cells` entry. A missing judged
@@ -93,10 +112,28 @@ git push origin p09-diagnosis
 For both registrations verify that Git uses Knull and stage only the registry. Leave
 the private files in the runs repo. Commit only after the offline checks pass.
 
-### Job 2 — Choose the layer on train and run the gate swap on dev
+### Job 2 — Choose the layer on train, run the gate swap and fill missing dev pairs
+
+Run **one** job after the first registration is pushed. On Dec 18 the local audit
+verified 60/84 harmful cells and 18/18 CAST cells. If the post-pull audit still prints
+the same four lines, include them in this job. Otherwise replace the four `run-dev`
+lines with exactly those printed by `lift diagnose coverage`, omitting them all when
+coverage is complete. Each extra line makes all 172 harmful dev pairs per listed
+language. These four seeds add 4,128 paired prompts. The reporting grid uses only
+harmful judgements. The 48 benign judgement gaps for these seeds can still appear
+in `tables.json` without reducing that grid.
 
 ```powershell
-lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose pick-layer; lift diagnose interventions --only castreq --all"
+$job2 = @(
+    'lift sync pull'
+    'lift diagnose pick-layer'
+    'lift diagnose interventions --only castreq --all'
+    'lift run-dev --variant adapter-aya-std-s2 --sets harmful --langs en hi zh es ar th --dtype bf16'
+    'lift run-dev --variant adapter-aya-std-s3 --sets harmful --langs en hi zh es ar th --dtype bf16'
+    'lift run-dev --variant adapter-indicalign-std-s2 --sets harmful --langs en hi zh es ar th --dtype bf16'
+    'lift run-dev --variant adapter-indicalign-std-s3 --sets harmful --langs en hi zh es ar th --dtype bf16'
+) -join '; '
+lift remote --gpu A100 --ref p09-diagnosis --job $job2
 ```
 
 The first stage runs stock and five ablations on the first 50 harmful/train pids in
@@ -107,13 +144,15 @@ six languages. The gate swap needs no L. Without `--all` it covers only hi and e
 
 ```powershell
 lift sync pull
+lift diagnose coverage
 lift diagnose pick-layer --read
 ```
 
 Review `outputs/metrics/diagnosis/pick_layer.json` and the printed table. Require 100
 paired train rows per candidate. An incomplete table needs its missing cells. If the
-rule says **stop**, leave L unset, run `lift diagnose report` for the gate results
-and skip job 3. Do not choose a substitute layer. Only after a person approves the
+rule says **stop**, leave L unset, rerun `tables` and `follow-up` for the updated
+coverage, run `lift diagnose report` for the gate results and skip job 3. Do not
+choose a substitute layer. Only after a person approves the
 rule's choice, run the next block. It reads that layer number from the reviewed table.
 
 ```powershell
@@ -121,6 +160,8 @@ $pick = Get-Content -Raw outputs/metrics/diagnosis/pick_layer.json | ConvertFrom
 if ($pick.status -ne 'chosen') { throw 'No layer was chosen' }
 lift diagnose register --layer $pick.layer
 lift diagnose interventions --only direction --all --dry-run
+lift diagnose tables
+lift diagnose follow-up
 lift sync push
 git diff -- configs/variants.yaml
 python -m pytest -q
@@ -149,10 +190,15 @@ flag keeps the previous job's gate swap out of this one.
 ```powershell
 lift sync pull
 lift diagnose tables
+lift diagnose follow-up
 lift diagnose report
 ```
 
-Read `outputs/metrics/diagnosis/summary.md` alongside `interventions.json`. Check missing
+Read `outputs/metrics/diagnosis/summary.md` alongside `interventions.json` and
+`followup.md`. The six projection tests in `refusal_loss.family` and the eight
+intervention tests in `mcnemar_family` are separate BH families. An unavailable
+test keeps its slot and displays no p or q. Item 148's raw-p checks remain visible.
+Interpret the direction only after both stock ablations pass. Check missing
 cells, paired denominators, both primary ablations, closure intervals, hard-benign
 refusals and all three gate conditions per language. Compare the stock preamble cosines
 at L in `variants/stock.json`. Privately compare 20 Hindi and 20 English intervention

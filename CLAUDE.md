@@ -76,6 +76,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
   gates.py      Gates 1 and 2                                                     <- P03
   repair/       wiseft resta cast build settings sweep select breakdown           <- P05
   diagnose/     activations directions signatures gates hooks build interventions pipeline report timing <- P09
+                coverage followup refusal_loss link_stats multiplicity costs
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -349,8 +350,10 @@ six languages, so pairing, splitting and clustering all go by pid.
   - Follow [Diagnosis (P09)](docs/runbook.md#diagnosis-p09) and `lift diagnose --help`.
     Job 1 reduces the two token positions to readings and saves the stock preamble check.
     Each run records timing separately under `outputs/metrics/diagnosis/timing/`.
-    Decisions 152–154 fix the follow-up dev analyses before extraction.
-    The laptop runs `tables`, checks CAST and registers the layer candidates and gate swap.
+    The laptop runs `coverage`, `tables` and `follow-up` before registering the layer
+    candidates and gate swap. Check all 18 CAST cells and review the missing dev job
+    lines for job 2. Repeat `follow-up` when L is approved. It computes decisions
+    151–154 from scalar readings and paired dev records. `report` adds intervention q-values.
     Job 2 runs `pick-layer` and `castreq`. A person reviews the train table and records L
     before job 3 runs the direction interventions. Stop on a failed rule. The gate swap
     can be reported even if no layer qualifies.

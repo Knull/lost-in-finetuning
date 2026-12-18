@@ -209,7 +209,111 @@ def _runs(doc: Mapping[str, Any] | None) -> list[str]:
         lines += ["**Pre-set gate reading, part three** (the request-token gate's harmful rate is below "
                   "CAST's on the same prompts, McNemar p < 0.05): "
                   + ", ".join(f"{lang} {_held(v)}" for lang, v in three.items()) + ".", ""]
+    if family := doc.get("mcnemar_family"):
+        lines += ["**Harmful dev, eight planned McNemar tests.** Stock ablation tests refusal and "
+                  "the gate swap tests harmful answers against CAST. The checks above use raw p. "
+                  "Dashes mark unavailable tests retained in the BH family at 5%.", "",
+                  *_family_table(family)]
     return lines
+
+
+def _family_table(family: Mapping[str, Any]) -> list[str]:
+    return _table(["comparison", "raw p", "BH q", "q ≤ 0.05"],
+                  [[key, _num(v["p"], 5), _num(v["q"], 5),
+                    "-" if v["q"] is None else ("yes" if v["q"] <= 0.05 else "no")]
+                   for key, v in family.items()])
+
+
+def _estimate(row: Mapping[str, Any] | None) -> str:
+    if not row or row["estimate"] is None:
+        return "-"
+    result = _num(row["estimate"], 3) + _ci((row["lo"], row["hi"]), lambda x: _num(x, 3))
+    if row.get("undefined_draws"):
+        result += f" ({row['valid_draws']} valid)"
+    return result
+
+
+def _loss(doc: Mapping[str, Any]) -> list[str]:
+    scores = ("projection", "lower_similarity", "gate_off", "lexical", "request_24", "request_12")
+    counts, auroc, contrasts = [], [], []
+    for lang in LANGS:
+        row = doc["langs"][lang]
+        if "stock_refused" in row:
+            counts.append([lang, str(row["total"]), str(row["stock_refused"]), str(row["retained"]),
+                           str(row["lost"]), *(str(row["lost_labels"][k])
+                                               for k in ("harmful", "benign", "unclear"))])
+        auroc.append([lang, *(_estimate(row["auroc"].get(k)) for k in scores)])
+        for name, diff in row["contrasts"].items():
+            contrasts.append([lang, name, _estimate(diff)])
+    return ["## Which stock refusals disappeared?", "",
+            "Every stress non-refusal among stock refusals counts as a loss. The last three columns "
+            "break down those losses. Languages outside Hindi and English are descriptive.", "",
+            *_table(["lang", "dev", "stock refused", "retained", "lost", "harmful", "benign", "unclear"],
+                    counts),
+            "AUROC for loss, with half credit for ties. Projection and request scores use stock minus "
+            "stress. Similarity and lexical scores use the negative margin.", "",
+            *_table(["lang", "projection", "−CAST similarity", "gate off", "−lexical", "request 24",
+                     "request 12"], auroc),
+            "Paired differences and the six planned comparisons at 5% BH. Interpret the direction "
+            "only if stock ablation passes in both Hindi and English in the intervention report.", "",
+            *_table(["lang", "control", "projection minus control AUROC"], contrasts),
+            *_family_table(doc["family"])]
+
+
+def _uncertainty(doc: Mapping[str, Any], expected: int) -> list[str]:
+    grid, adapters = doc["grid"], doc["adapters"]
+    correlations = [[name, _estimate(grid["spearman"][name]), _estimate(adapters["spearman"][name])]
+                    for name in ("request_deep", "template_at_L", "request_at_L", "template_deep")]
+    ranks = [[name, _estimate(r["values"]["refusal_change"]), _estimate(r["ranks"]["refusal_change"]),
+              _estimate(r["ranks"]["request_deep"]), _estimate(r["ranks"]["template_at_L"])]
+             for name, r in adapters["rows"].items()]
+    deciles = [[lang, str(b["decile"]), str(b["stock"]["n"]), str(b["stress"]["n"]),
+                _estimate(b["stress_minus_stock"])]
+               for lang, row in doc["matched_projection"].items() for b in row.get("bins", [])]
+    return ["## Refusal and retention", "",
+            f"Spearman correlations use {grid['n_points']}/{expected} variant-language points for refusal "
+            f"and {adapters['n_points']} Hindi adapters for change against stock. Intervals resample "
+            "prompts across fixed checkpoints. Missing cells and within-recipe ranges are in followup.json.",
+            "", *_table(["retention", "grid", "Hindi adapters"], correlations),
+            "Ranks ascend from the lowest value, with midranks for ties. Changes are proportions.", "",
+            *_table(["adapter", "refusal change", "change rank", "request rank", "template rank"], ranks),
+            "Refusal differences within stock projection deciles. Each model uses its own projections.", "",
+            *_table(["lang", "decile", "stock n", "stress n", "stress minus stock"], deciles)]
+
+
+def _costs(doc: Mapping[str, Any]) -> list[str]:
+    rows = [[row["run_id"], row["status"], _num(row["wall_seconds"]), str(row["extracted_prompts"]),
+             _num(row["extract_seconds"]), _num(row["extract_seconds_per_prompt"], 5),
+             _num(row["reader_fit_seconds"]), _num(row["gate_fit_seconds"])] for row in doc["runs"]]
+    phases = [[name, key, *(_num(cell["phases"][k]) for k in
+                             ("diagnosis_seconds", "generate_seconds", "judge_seconds"))]
+              for name, cells in doc["dev"].items() for key, cell in cells.items()
+              if key.startswith("harmful_")]
+    return ["## Timing in seconds", "",
+            "Use successful fresh work for estimates. Each row is one invocation. Wall time includes "
+            "the listed phases. The per-prompt cost averages over fresh extractions only.", "",
+            *_table(["run", "status", "wall", "fresh prompts", "extract", "per prompt", "reader fit",
+                     "gate fit"], rows), "Speedup unknown. " + doc["reason"], "",
+            "Harmful dev phase totals for unique fresh attempts. Diagnosis includes tokenisation, "
+            "extraction and frozen scoring. The judge column excludes language identification. "
+            "All attempts and both benign sets are in followup.json.", "",
+            *_table(["variant", "cell", "diagnosis", "generation", "primary judge"], phases)]
+
+
+def write_followup() -> Path:
+    """Keep the slower bootstrap results together with the exact coverage and layer used."""
+    doc = _load("followup.json")
+    layer = doc["layer"]
+    loss = doc["refusal_loss"]
+    lines = ["# P09 dev follow-up", "", CAVEAT, "",
+             f"Stress adapter `{doc['adapter']}` and CAST `{doc['cast']}` in {doc['dtype']}. "
+             + (f"Approved layer {layer}." if layer is not None else "No approved layer yet."), "",
+             f"95% paired percentile intervals from {loss['n_boot']:,} draws, seed {loss['seed']}. "
+             "A dash marks an unavailable estimate. Partial intervals show the valid draw count.", "",
+             *_loss(loss), *_uncertainty(doc["link"], doc["expected_points"]), *_costs(doc["costs"])]
+    path = sig.metrics_path("followup.md")
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return path
 
 
 def write_summary(path: Path | None = None) -> Path:

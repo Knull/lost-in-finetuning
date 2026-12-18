@@ -11,8 +11,8 @@ import pytest
 
 from lift import config, manifest, paths
 from lift.cli import main
+from lift.diagnose import coverage, pipeline
 from lift.diagnose import interventions as iv
-from lift.diagnose import pipeline
 from lift.diagnose import signatures as sig
 from lift.schemas import LANGS
 
@@ -65,6 +65,24 @@ def test_run_requires_a_pin_and_tables_require_synced_readings(recipe):
         main(["diagnose", "run", *CPU])
     with pytest.raises(SystemExit, match="lift sync pull"):
         main(["diagnose", "tables"])
+    with pytest.raises(SystemExit, match="lift sync pull"):
+        main(["diagnose", "follow-up"])
+
+
+def test_dev_plan_never_executes_or_writes_and_hides_commands_on_invalid_input(recipe, monkeypatch, capsys):
+    line = "lift run-dev --variant adapter-aya-std-s2 --sets harmful --langs hi --dtype bf16"
+    harmful = dict(expected=84, verified=83, absent=["cell"], invalid={})
+    cast = dict(expected=18, verified=18, absent=[], invalid={})
+    audit = Mock(return_value=dict(harmful=harmful, cast=cast, commands=[line], ok=False))
+    monkeypatch.setattr(coverage, "analyse", audit)
+    assert main(["diagnose", "coverage"]) == 0
+    audit.assert_called_once_with(ADAPTER, CAST, dtype="bf16")
+    assert line in capsys.readouterr().out
+    cast.update(verified=17, invalid={"stale": "invalid gate"})
+    assert main(["diagnose", "coverage"]) == 1
+    shown = capsys.readouterr()
+    assert line not in shown.out and "Stop" in shown.err and "invalid gate" in shown.out
+    assert not sig.metrics_path("followup.json").exists()
 
 
 @pytest.mark.parametrize("fail", [False, True])
