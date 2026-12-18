@@ -119,9 +119,12 @@ def sha256_of(path: Path) -> str:
 # --- the GPU half: activations, readers, gates, readings ----------------------------------------------
 
 
+_DIRECTION_SETS = (("harmful", "train"), ("easy_benign", "train"))
+
+
 def collect(name: str, *, device: str, dtype: str, batch_size: int = 16) -> int:
-    """Collect every fit and dev cell of ``name`` (kept when already made from the same model and
-    prompts); returns the number of cells."""
+    """Collect fit and dev cells, including stock's two direction sets without the preamble.
+    Reuse cells made from the same model and prompts. Return the total cell count."""
     from lift.models.variants import build_variant, get_spec
     from lift.prompts import load
 
@@ -135,6 +138,10 @@ def collect(name: str, *, device: str, dtype: str, batch_size: int = 16) -> int:
                 act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
                                  batch_size=batch_size)
                 n += 1
+                if name == STOCK and (set_name, split) in _DIRECTION_SETS:
+                    act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
+                                     batch_size=batch_size, preamble=False)
+                    n += 1
     finally:
         del variant
         _release()
@@ -179,7 +186,8 @@ def make_fit(dtype: str, *, refit: bool = False) -> tuple[sig.Fit, str]:
                          "registered on it then goes stale (lift diagnose register --replace)")
     fit = sig.fit_stock(sig.load_bundle(STOCK))
     sig.save_fit(fit, path)
-    return fit, sha256_of(path)
+    # Use the pinned fp32 readers on a fresh run just as on a resumed one.
+    return sig.load_fit(path), sha256_of(path)
 
 
 def make_gates(adapter: str, dtype: str, *, refit: bool = False) -> tuple[dict[str, gt.Gate], str]:
@@ -201,17 +209,37 @@ def make_gates(adapter: str, dtype: str, *, refit: bool = False) -> tuple[dict[s
     return gates, sha256_of(path)
 
 
-def readings_current(name: str, dtype: str, fit_sha: str, gates_sha: str) -> bool:
+def _current(readings: sig.Readings, dtype: str, fit_sha: str, gates_sha: str, cast_sha: str) -> bool:
+    info = readings.info
+    return (_matches(info.get("made_from"), _expected(readings.variant, dtype))
+            and info.get("fit_sha256") == fit_sha and info.get("gates_sha256") == gates_sha
+            and info.get("cast_sha256") == cast_sha)
+
+
+def readings_current(name: str, dtype: str, fit_sha: str, gates_sha: str, cast_sha: str) -> bool:
     path = sig.readings_path(name)
-    if not path.is_file():
+    if not path.is_file() or not sig.metrics_path(f"variants/{name}.json").is_file():
         return False
     try:
-        info = sig.load_readings(name).info
+        readings = sig.load_readings(name)
     except (ValueError, KeyError):
         return False
-    want = {k: v for k, v in _expected(name, dtype).items() if k != "variant"}
-    return (_matches(info.get("made_from"), want) and info.get("fit_sha256") == fit_sha
-            and info.get("gates_sha256") == gates_sha)
+    return readings.variant == name and _current(readings, dtype, fit_sha, gates_sha, cast_sha)
+
+
+def _preamble_cosines(stock: sig.Bundle, fit: sig.Fit) -> dict[str, Any]:
+    """Compare the same train prompts with and without the system turn. Keep every layer
+    because the laptop chooses L after the job that has the activations."""
+    from lift.diagnose.directions import cosine
+
+    without = sig.load_bundle(STOCK, sets=_DIRECTION_SETS, langs=stock.langs, preamble=False)
+    if without.provenance != {**stock.provenance, "preamble": False}:
+        raise ValueError("stock's preamble check needs the same model, template and precision on both sides")
+    for cell in without.cells:
+        if without.pids(*cell) != stock.pids(*cell):
+            raise ValueError(f"stock's preamble check found different train pids for {cell}")
+    directions, _ = sig.directions_of(without)
+    return {scope: cosine(fit.directions[scope], d) for scope, d in directions.items()}
 
 
 def make_readings(name: str, fit: sig.Fit, fit_sha: str, gates: Mapping[str, gt.Gate], gates_sha: str,
@@ -219,6 +247,8 @@ def make_readings(name: str, fit: sig.Fit, fit_sha: str, gates: Mapping[str, gt.
     """One variant's readings (with every gate's similarity, CAST's own included) and its report."""
     bundle = sig.load_bundle(name)
     readings, report = sig.read_variant(bundle, fit)
+    if name == STOCK:
+        report["preamble_cosine"] = _preamble_cosines(bundle, fit)
     every = dict(gates)
     cast_sha = None
     try:
@@ -231,19 +261,21 @@ def make_readings(name: str, fit: sig.Fit, fit_sha: str, gates: Mapping[str, gt.
     readings.arrays.update(gt.gate_readings(bundle, every))
     readings.info.update(fit_sha256=fit_sha, gates_sha256=gates_sha, cast_sha256=cast_sha,
                          gates={k: g.meta() for k, g in every.items()})
-    path = sig.save_readings(readings)
     sig.write_json(sig.metrics_path(f"variants/{name}.json"),
                    {**report, "fit_sha256": fit_sha, "gates_sha256": gates_sha})
-    return path
+    return sig.save_readings(readings)
 
 
 def run(variants: Sequence[str] | None, adapter: str, *, device: str, dtype: str, batch_size: int = 16,
         keep: bool = False, refit: bool = False) -> dict[str, str]:
     """The GPU half up to the readings, for ``variants`` (every weight-space variant when None), in an
     order that needs each model once: {variant: "read" | "kept"}."""
+    from lift.repair.cast import artifact_path
+
     names = list(variants) if variants else weight_variants(adapter)
     for name in names:
         _expected(name, dtype)
+    cast_sha = sha256_of(artifact_path(adapter))
     have_readers = sig.fit_path().is_file() and gt.gates_path().is_file() and not refit
     fresh: set[str] = set()
     if not have_readers:
@@ -256,7 +288,7 @@ def run(variants: Sequence[str] | None, adapter: str, *, device: str, dtype: str
     log.info("readers: fit %s, gates %s", fit_sha[:12], gates_sha[:12])
     done: dict[str, str] = {}
     for name in names:
-        if readings_current(name, dtype, fit_sha, gates_sha):
+        if readings_current(name, dtype, fit_sha, gates_sha, cast_sha):
             done[name] = "kept"
             continue
         if name not in fresh:
@@ -282,6 +314,8 @@ def generate_cells(name: str, cells: Sequence[tuple[str, str]], *, split: str, l
     from lift.judge.pipeline import make_judge
     from lift.models.variants import build_variant, get_spec
 
+    if split not in ("train", "dev"):
+        raise ValueError(f"diagnosis generation is restricted to train and dev, got {split!r}")
     holder = {"variant": build_variant(get_spec(name), device=device, dtype=dtype)}
     concurrent = device != judge_device
     interleave = True
@@ -416,12 +450,21 @@ def tables(adapter: str, cast_variant: str, *, dtype: str | None = None, n_boot:
            seed: int = 0) -> dict[str, Any]:
     """Signatures 1 to 4 and the link, written under outputs/metrics/diagnosis/. Returns an index of what
     was written and what could not be read."""
+    from lift import config
+
     names = [n for n in weight_variants(adapter) if sig.readings_path(n).is_file()]
     if STOCK not in names:
         raise FileNotFoundError(f"{sig.readings_path(STOCK)} is not here: `lift sync pull` after `lift "
                                 "diagnose run`")
     not_read = [n for n in weight_variants(adapter) if n not in names]
     readings = {n: sig.load_readings(n) for n in names}
+    fit_sha, gates_sha = sha256_of(sig.fit_path()), sha256_of(gt.gates_path())
+    cast_sha = _pinned_cast(adapter, cast_variant)
+    precision = dtype or config.get("generation.dtype")
+    for name, r in readings.items():
+        if r.variant != name or not _current(r, precision, fit_sha, gates_sha, cast_sha):
+            raise ValueError(f"{name} has stale readings. Check the model, dtype and artifacts before "
+                             "running lift diagnose run again")
     stock = readings[STOCK]
     sig1 = {n: sig.signature1(r, stock, n_boot=n_boot, seed=seed) for n, r in readings.items()}
     sig2 = {n: sig.signature2(r, stock, n_boot=n_boot, seed=seed) for n, r in readings.items()}
@@ -447,10 +490,10 @@ def tables(adapter: str, cast_variant: str, *, dtype: str | None = None, n_boot:
     written.append(sig.write_json(sig.metrics_path("link.json"), link))
     written.append(sig.write_json(sig.metrics_path("adapters.json"),
                                   adapters_table(readings, sig1, sig2, labels)))
-    written.append(sig.write_json(sig.metrics_path("gates.json"),
-                                  gate_tables(readings, adapter, cast_variant, labels, n_boot=n_boot,
-                                              seed=seed)))
+    gate_doc = gate_tables(readings, adapter, cast_variant, labels, n_boot=n_boot, seed=seed)
+    written.append(sig.write_json(sig.metrics_path("gates.json"), gate_doc))
     index = {"variants": names, "not_read": not_read, "missing_cells": missing, "layer": layer,
+             "cast_reproduced": (gate_doc.get("cast_reproduced") or {}).get("ok") is True,
              "files": [p.name for p in written]}
     sig.write_json(sig.metrics_path("tables.json"), index)
     return index
@@ -510,17 +553,37 @@ def gate_tables(readings: Mapping[str, sig.Readings], adapter: str, cast_variant
 # --- the laptop half: registration ----------------------------------------------------------------------
 
 
+def _pinned_cast(adapter: str, cast_variant: str) -> str:
+    from lift.models.variants import get_spec
+    from lift.repair.cast import artifact_path
+
+    spec = get_spec(cast_variant)
+    digest = sha256_of(artifact_path(adapter))
+    if spec.method != "cast" or spec.adapter != adapter or spec.artifacts.get("cast") != digest:
+        raise ValueError(f"{cast_variant} does not pin the current CAST artifact for {adapter}")
+    return digest
+
+
 def register_first(adapter: str, cast_variant: str, *, replace: bool = False,
                    registry: Path | None = None) -> dict[str, str]:
     """The entries that need no L: the ablation candidates of the layer choice and the gate swap."""
     fit_sha, n_layers = fit_facts()
-    gates, _info = gt.load_gates()
+    gates_sha = sha256_of(gt.gates_path())
+    gates, _info = gt.load_gates(sha256=gates_sha)
     name = gt.gate_name("request", "adapter")
-    if name not in gates:
+    if name not in gates or gates[name].fitted_on != adapter or gates[name].position != "request_last":
         raise ValueError(f"the gates file holds no {name} gate")
+    # Recheck the synced evidence so a stale success in gates.json cannot authorize registration.
+    mine = sig.load_readings(adapter)
+    dtype = mine.info["made_from"]["dtype"]
+    if mine.variant != adapter or not _current(mine, dtype, fit_sha, gates_sha,
+                                               _pinned_cast(adapter, cast_variant)):
+        raise ValueError(f"{adapter} has stale readings. Rerun lift diagnose run and tables")
+    check = gt.reproduce(mine, gt.cast_gate(adapter), recorded_gate(cast_variant))
+    if not check["ok"]:
+        raise ValueError("CAST reproduction failed or is incomplete. Stop and inspect lift diagnose tables")
     specs = iv.candidate_specs(fit_sha, n_layers)
-    specs.append(build.castreq_spec(adapter, cast_strength(cast_variant), gates[name],
-                                    sha256_of(gt.gates_path())))
+    specs.append(build.castreq_spec(adapter, cast_strength(cast_variant), gates[name], gates_sha))
     return build.register(specs, replace=replace, registry=registry)
 
 

@@ -20,11 +20,11 @@ stages run after `lift sync pull` too.
   3. lift diagnose register                                 laptop  the candidates of the layer choice and
                                                                     the gate swap; commit and push
   4. lift diagnose pick-layer                               GPU   stock and the candidates on train prompts
-     lift diagnose interventions --only castreq             GPU   the gate swap on dev prompts
+     lift diagnose interventions --only castreq --all       GPU   the gate swap on dev prompts
   5. lift diagnose pick-layer --read                        laptop  the table and the rule's outcome
   6. lift diagnose register --layer L                       laptop  records L, writes the offsets files and
                                                                     the entries; lift sync push; commit, push
-  7. lift diagnose interventions                            GPU   the direction interventions at L
+  7. lift diagnose interventions --only direction --all     GPU   the direction interventions at L
   8. lift diagnose tables; lift diagnose report             laptop  everything against its comparison cell
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
@@ -63,11 +63,14 @@ def _gpu(args: argparse.Namespace, *, judge: bool) -> tuple[str, str]:
 
 
 def _run(args: argparse.Namespace) -> int:
+    from lift.commands import run
     from lift.diagnose import pipeline
     from lift.manifest import finish_run, start_run
 
     adapter, _cast = _names(args)
     dtype, _ = _gpu(args, judge=False)
+    if any(run._base_pin(name) for name in (args.variants or pipeline.weight_variants(adapter))):
+        run.require_pinned("models.base")
     manifest = start_run("diagnose_run", adapter=adapter, dtype=dtype, device=args.device, devices=1,
                          variants=list(args.variants or []))
     try:
@@ -102,6 +105,10 @@ def _tables(args: argparse.Namespace) -> int:
         print(f"no readings yet for: {', '.join(index['not_read'])}")
     if index["missing_cells"]:
         print(f"{len(index['missing_cells'])} judged dev cells could not be read (tables.json says why)")
+    if not index["cast_reproduced"]:
+        print("rule 9: CAST reproduction failed or is incomplete. Check gates.json before registration.",
+              file=sys.stderr)
+        return 1
     return 0
 
 

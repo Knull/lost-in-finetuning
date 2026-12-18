@@ -217,7 +217,7 @@ def test_the_fit_and_the_readings_survive_a_save_and_a_load(stock, tmp_path):
     loaded = sig.load_readings("stock")
     assert loaded.index == readings.index
     np.testing.assert_array_equal(loaded.arrays["proj.pooled"], readings.arrays["proj.pooled"])
-    with pytest.raises(FileNotFoundError, match="lift diagnose readings"):
+    with pytest.raises(FileNotFoundError, match="lift diagnose run --variants adapter-none"):
         sig.load_readings("adapter-none")
 
 

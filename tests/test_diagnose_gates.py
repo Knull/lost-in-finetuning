@@ -166,6 +166,24 @@ def test_a_recomputed_gate_is_checked_against_the_recorded_decisions(fitted):
     assert not gt.reproduce(adapter, gate, {})["ok"]                 # nothing recorded: nothing checked
 
 
+def test_reproduction_needs_complete_records_and_both_tolerances():
+    gate = gt.Gate("cast", np.ones(1), 0, 0.5, "smaller", 1.0, "template_last", "adapter")
+    index = [{"split": "dev", "set": "harmful", "lang": "hi", "pid": pid} for pid in ("a", "b")]
+    readings = sig.Readings("adapter", index, {"gate.cast": np.array([0.52, 0.70])})
+    first = {"gate_fired": False, "gate_sim": 0.48}
+    second = {"gate_fired": True, "gate_sim": 0.75}
+    records = {("harmful", "hi", "a"): first}
+    incomplete = gt.reproduce(readings, gate, records)
+    assert not incomplete["ok"] and incomplete["missing"] == 1
+    records["harmful", "hi", "b"] = second
+    boundary = gt.reproduce(readings, gate, records)
+    assert boundary["ok"] and boundary["flips"] == 1 and boundary["missing"] == 0
+    second["gate_sim"] = 0.751
+    assert not gt.reproduce(readings, gate, records)["ok"]
+    second["gate_sim"] = None
+    assert not gt.reproduce(readings, gate, records)["ok"]
+
+
 def test_gates_survive_a_save_and_a_load(fitted, tmp_path):
     from lift.io import sha256_file
 

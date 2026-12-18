@@ -205,7 +205,7 @@ def load_bundle(variant: str, *, sets: Sequence[tuple[str, str]] = FIT_SETS + DE
             cells[(set_name, lang, split)] = act.load_cell(path)
     if missing:
         raise FileNotFoundError(f"{variant}: {len(missing)} activation cells are not here, e.g. "
-                                f"{missing[:4]}: run `lift diagnose activations --variant {variant}` on this "
+                                f"{missing[:4]}: run `lift diagnose run --variants {variant}` on this "
                                 "machine first (activations are never synced)")
     bundle = Bundle(variant=variant, cells=cells)
     made = {json.dumps({k: c.info.get(k) for k in ("intervention", "adapter_hash", "model_rev", "template",
@@ -503,7 +503,7 @@ def save_readings(readings: Readings, path: Path | None = None) -> Path:
 def load_readings(variant: str, path: Path | None = None) -> Readings:
     file = path or readings_path(variant)
     if not file.is_file():
-        raise FileNotFoundError(f"{file} is not here: `lift diagnose readings --variant {variant}` makes it "
+        raise FileNotFoundError(f"{file} is not here: `lift diagnose run --variants {variant}` makes it "
                                 "on the machine that holds the activations, and `lift sync pull` fetches it")
     tensors, info = _load_tensors(file, READINGS_FORMAT)
     index = info.pop("index")
