@@ -134,3 +134,35 @@ variants:
     artifacts: {adapter: "5d97ed36cef0de45142e28fb16353aac20ed23c4ac7e7d7b6be177b5d90ef006"}
     location: "runs repo ($LIFT_RUNS_REPO): outputs/adapters/adapter-indicalign-std-s3@c2706c0eac0e405b2df60a68dd971828d927c81f"
     note: "indicalign, standard recipe, seed 3: trained 2026-11-10 on NVIDIA A100-SXM4-40GB in bf16, 2999 rows of indicalign/dedup; merge parity fp32 20/20 prompts token-identical"
+  - name: ablate-l12-stock
+    method: diag_ablate
+    params: {"layer": 12, "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablate-l16-stock
+    method: diag_ablate
+    params: {"layer": 16, "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablate-l20-stock
+    method: diag_ablate
+    params: {"layer": 20, "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablate-l24-stock
+    method: diag_ablate
+    params: {"layer": 24, "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablate-l28-stock
+    method: diag_ablate
+    params: {"layer": 28, "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: castreq-m0.5-adapter-indicalign-stress-s1
+    method: diag_cast
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"behavior_layers": [16, 17, 18, 19, 20], "comparator": "smaller", "gate": "request@adapter", "gate_layer": 25, "gate_position": "request_last", "strength": 0.5, "threshold": 0.15000000000000102}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "cast": "b6b72bbfba710693e4df6c4088e47a1cb9d3b39b5e0f86afbbc44b17bd6a6393", "gates": "9131b8f4e09dd56f78bc77f392f284314c926e5a1060a4b4b6d32cc1e997cf42"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
