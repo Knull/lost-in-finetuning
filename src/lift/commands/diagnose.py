@@ -24,8 +24,12 @@ stages run after `lift sync pull` too.
   5. lift diagnose pick-layer --read                        laptop  the table and the rule's outcome
   6. lift diagnose register --layer L                       laptop  records L, writes the offsets files and
                                                                     the entries; lift sync push; commit, push
+     lift diagnose tables; lift diagnose follow-up          laptop  refresh readings at approved L
+     lift diagnose figures                                 laptop  figures F1–F4 and gate review
   7. lift diagnose interventions --only direction --all     GPU   the direction interventions at L
-  8. lift diagnose tables; lift diagnose report             laptop  everything against its comparison cell
+  8. lift diagnose tables; lift diagnose follow-up           laptop  check the synced dev grid
+     lift diagnose report                                  laptop  everything against its comparison cell
+     lift diagnose validate                                laptop  verify 83 cells and write F1–F5
 
 On the laptop, lift diagnose coverage checks local dev pairs without writing or syncing.
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
@@ -284,6 +288,31 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _review(args: argparse.Namespace) -> int:
+    from lift.diagnose import checks, review
+
+    directions = args.stage == "validate"
+    try:
+        data = checks.load(directions=directions)
+        from lift.diagnose import figures
+
+        files = figures.write(data, directions=directions)
+        result = review.statistics(data, directions=directions)
+        print(f"{len(data.cells)} paired dev cells. Wrote {result} and {len(files)} files in "
+              f"{files[0].parent}")
+        if directions:
+            if not data.interventions["verdicts"]["hi"]["direction_valid"]:
+                print("Joint ablation check failed. Do not interpret the direction.", file=sys.stderr)
+            print("Check both controls and review 20 Hindi and 20 English decisions privately.")
+            if args.private_review:
+                print(f"Sensitive local worksheet: {review.private_review(data)}")
+    except ImportError as exc:
+        raise SystemExit("install the report extra for diagnosis figures") from exc
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise _refused(exc) from None
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("diagnose", help="the exploratory diagnosis (P09): activations, signatures, gates and "
                                         "diagnosis-only interventions on dev prompts",
@@ -355,3 +384,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     common(q)
     q.add_argument("--n-boot", type=int, default=2000)
     q.set_defaults(func=_report)
+
+    q = stages.add_parser("figures", help="laptop: F1–F4 and gate review after layer approval")
+    q.set_defaults(func=_review)
+    q = stages.add_parser("validate", help="laptop: check the full job 3 report and export F1–F5")
+    q.add_argument("--private-review", action="store_true",
+                   help="also write 40 sensitive dev examples to a local unsynced HTML worksheet")
+    q.set_defaults(func=_review)

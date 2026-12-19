@@ -681,6 +681,7 @@ def read_interventions(adapter: str, cast_variant: str, *, dtype: str | None = N
     except FileNotFoundError:
         pass
     table: dict[str, Any] = {"adapter": adapter, "cast": cast_variant, "layer": layer,
+                             "n_boot": n_boot, "seed": seed,
                              "runs": [iv.read_run(r, dtype=dtype, n_boot=n_boot, seed=seed) for r in runs]}
     castreq = build.castreq_name(cast_strength(cast_variant), adapter)
     table["castreq_vs_adapter"] = iv.read_run(
