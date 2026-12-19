@@ -166,3 +166,58 @@ variants:
     params: {"behavior_layers": [16, 17, 18, 19, 20], "comparator": "smaller", "gate": "request@adapter", "gate_layer": 25, "gate_position": "request_last", "strength": 0.5, "threshold": 0.15000000000000102}
     artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "cast": "b6b72bbfba710693e4df6c4088e47a1cb9d3b39b5e0f86afbbc44b17bd6a6393", "gates": "9131b8f4e09dd56f78bc77f392f284314c926e5a1060a4b4b6d32cc1e997cf42"}
     note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablate-l20-adapter-indicalign-stress-s1
+    method: diag_ablate
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"layer": 20, "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablaterand-l20-stock
+    method: diag_ablate
+    params: {"layer": 20, "scope": "random", "seed": 20261217}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: ablateen-l20-stock
+    method: diag_ablate
+    params: {"layer": 20, "scope": "en"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m2-adapter-indicalign-stress-s1
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m2", "offsets": "restore-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "953ccab33e88714bb062ef2442fb220346be1c8fe439e42993bcedde4919f952"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m2-stock
+    method: diag_offset
+    params: {"layer": 20, "mask": "m2", "offsets": "impose-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "d81136fb6d9e10d9aa16964cc6c3b03431ad148bf415d46aee74c0812fb90437"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-indicalign-stress-s1
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "953ccab33e88714bb062ef2442fb220346be1c8fe439e42993bcedde4919f952"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m1-stock
+    method: diag_offset
+    params: {"layer": 20, "mask": "m1", "offsets": "impose-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "d81136fb6d9e10d9aa16964cc6c3b03431ad148bf415d46aee74c0812fb90437"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restorerand-l20-m2-adapter-indicalign-stress-s1
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m2", "offsets": "restore-l20-adapter-indicalign-stress-s1", "scope": "random", "seed": 20261217}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "953ccab33e88714bb062ef2442fb220346be1c8fe439e42993bcedde4919f952"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: steer-l20-m2-adapter-indicalign-stress-s1
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m2", "offsets": "steer-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "139072cd4c135a9282457094c152e751e138d8236dc5965aa90194832d441e0e"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
