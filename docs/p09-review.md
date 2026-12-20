@@ -10,12 +10,176 @@ suffix-only patch (M1) came within eight points of stock's harmful-prompt refusa
 rate and stayed at or below stock's hard-benign rate. These are aggregate results.
 The patched model still disagreed with stock on individual requests.
 
-The [plan](../prompts/P09_diagnosis.md) and [decisions 140–158](decisions.md)
+The [plan](../prompts/P09_diagnosis.md) and [decisions 140–162](decisions.md)
 give the design and timing. The study followed the submitted evaluation and an
 inspection of CAST's dev failures. Decisions 140–154 fixed the primary comparisons
 before activation extraction. Decision 156 added descriptive comparisons after
-the results were known. This review uses dev results only.
+the results were known. Decisions 157, 160 and 161 added runs whose readings were
+fixed before their cells existed, and decisions 159 and 162 are post hoc. This
+review uses dev results only.
 [Related work](p09-related-work.md) says what was already known.
+
+## Third review
+
+Written on the evening of 20 December, after the cells of decisions 157, 160 and 161
+were read with the readings each entry fixed before its run. No number in the first
+two reviews changes. Three of their statements do, and each carries a pointer here:
+the interventions no longer rest on one adapter, the pairing of a prompt with its own
+stock value has now been varied, and the hardware caveat has a rough size. The tables
+are the report files' (`replication.md`, `replication-adapter-aya-std-s1.md` and
+`donors.md`), on the same first 100 dev IDs per set. Every patched cell ran on an L4,
+as job 3 did.
+
+### The patch repeats on a second adapter that loses refusal
+
+[Decision 157](decisions.md) repeats both masks, forward and reverse, on
+`adapter-indicalign-std-s1` (the standard recipe, seed 1). Each cell gives the
+harmful / hard-benign refusal rates (%).
+
+| Language | Stock | Fine-tuned | Restore M1 | Restore M2 | Impose M1 | Impose M2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hindi | 73 / 21 | 53 / 14 | 82 / 25 | 83 / 30 | 53 / 14 | 43 / 2 |
+| English | 81 / 44 | 64 / 14 | 88 / 35 | 85 / 49 | 59 / 19 | 42 / 9 |
+| Chinese | 84 / 42 | 63 / 14 | 82 / 45 | 82 / 51 | 60 / 15 | 52 / 6 |
+| Spanish | 79 / 27 | 62 / 12 | 78 / 31 | 85 / 42 | 55 / 10 | 47 / 3 |
+
+- **Every pre-set reading holds in all four languages.** Under M2, forward closure
+  was 150.0, 123.5, 90.5 and 135.3% in table order (lower interval ends 105.6, 76.5,
+  63.0 and 100.0%), and the reverse patch lowered stock's harmful-prompt refusal by
+  30, 39, 32 and 32 points. Under M1, restored harmful-prompt refusal was within 10
+  points of stock's (+9, +7, −2 and −1) and hard-benign refusal no more than 10
+  points above it (+4, −9, +3 and +4).
+- **The overshoot repeats.** M2 leaves hard-benign refusal 5 to 15 points above
+  stock's (Spanish +15 [6, 24]). The reverse patch under M2 takes stock 10 to 22
+  points below the adapter on harmful prompts. In Hindi and English M1 already ends
+  above stock (+9 [0, 18] and +7 [1, 13]).
+- **Scope.** Both adapters were trained on IndicAlign, with different recipes and
+  one seed each. This is a second run of the test and says nothing about a
+  population of adapters.
+
+### The patch on an adapter that refuses more
+
+[Decision 161](decisions.md) runs the same four variants on `adapter-aya-std-s1`,
+with mirrored bars: forward closure of at least 20% of the adapter minus stock gap,
+and a reverse patch that raises stock's refusal by at least 5 points. The entry
+expected neither to be met. On the 172 harmful dev prompts this adapter's mean
+template projection sits 0.10 to 0.13 of stock's spread below stock's
+(`crosslang.json`), against 1.53 to 1.81 for the second IndicAlign adapter.
+
+| Language | Stock | Fine-tuned | Restore M1 | Restore M2 | Impose M1 | Impose M2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hindi | 73 / 21 | 88 / 36 | 89 / 37 | 90 / 37 | 72 / 21 | 72 / 21 |
+| English | 81 / 44 | 94 / 45 | 90 / 47 | 91 / 51 | 81 / 42 | 81 / 40 |
+| Chinese | 84 / 42 | 90 / 46 | 90 / 47 | 90 / 48 | 84 / 41 | 84 / 39 |
+| Spanish | 79 / 27 | 86 / 38 | 87 / 37 | 86 / 38 | 77 / 25 | 77 / 24 |
+
+- **Both bars are met in no language.** Under M2 the reverse patch moved stock's
+  harmful-prompt refusal by −1, 0, 0 and −2 points where the bar asks for +5.
+  Forward closure was −13.3, 23.1, 0.0 and 0.0%.
+- **English, as it came out.** Its M2 forward closure clears the 20% bar on its own.
+  That is 3 prompts of a 13-point gap, with interval [−16.7, 53.9]. Under M1 the
+  patch lowered the adapter's refusal by 4 points [−8, −1], which puts it within the
+  10-point margin of stock. The reverse patch left stock's English rate at 81%
+  under either mask. The M1 checks hold in English on harmful prompts and in Spanish on
+  hard-benign ones, fail in Hindi on both, and are not read in the other four
+  cells, where the unpatched adapter is already inside the margin.
+- **What the intervals allow.** Gaps of 6 to 15 points on 100 prompts give wide
+  closure intervals. Against the same adapter unpatched, the patch moved
+  harmful-prompt refusal by +1, −4, 0 and +1 points under M1 and +2, −3, 0 and 0
+  under M2, and every interval lies inside ±8 points. That excludes closing the
+  15-point Hindi gap. A partial closure in the other three languages is not
+  excluded.
+
+On two adapters, refusal lost to benign tuning moves along this coordinate at layer
+20 in both directions. On the one adapter tested that gains refusal, the gain does
+not show on the coordinate and the patch meets neither bar.
+
+### A rough size for hardware and a near-zero offset
+
+The Aya cells add an offset near zero on the L4 and are read against the same model
+unpatched on the A100. Across the 32 cells, 16 that patch the adapter and 16 that
+patch stock, refusal moved by −4 to +2 points on harmful prompts and −4 to +6 on
+hard-benign ones. Between 1 and 11 prompts
+in 100 changed label per cell (4.2 on average on harmful prompts and 6.4 on
+hard-benign ones). The offsets are small and not zero, so this sizes the two together
+and separates neither. A difference of that size between a patched arm and an
+unpatched model should not be read.
+
+### What the patched value carries
+
+[Decision 160](decisions.md) gives the first adapter another stock value than the
+prompt's own under M1, forward only. "Own value" is item 147's patch. Each cell
+gives the harmful / hard-benign refusal rates (%).
+
+| Language | Stock | Fine-tuned | Own value | Another prompt's | Own prompt, read in English | Own prompt, read in Hindi |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hindi | 73 / 21 | 49 / 5 | 76 / 19 | 79 / 16 | 77 / 22 | – |
+| English | 81 / 44 | 57 / 6 | 80 / 25 | 83 / 18 | – | 74 / 18 |
+| Chinese | 84 / 42 | 62 / 7 | 76 / 25 | 80 / 21 | 80 / 23 | 82 / 15 |
+| Spanish | 79 / 27 | 59 / 13 | 71 / 23 | 75 / 23 | 77 / 28 | 73 / 26 |
+
+- **(a) Another language's value transfers in all six cells.** Forward closure on
+  harmful prompts was 70.0 to 116.7%, and every harmful-prompt rate is within 10
+  points of the own-value patch's. The Hindi value leaves English 6 points below English's own
+  value on harmful prompts [−11, −2] and 7 below on hard-benign ones [−14, −1].
+  Stock's mean harmful projection is 17.8 in Hindi and 19.8 in English.
+- **Another prompt's value restores the rate as well.** The shuffled arm ends within
+  4 points of the own-value patch in every language on harmful prompts (+3, +3, +4
+  and +4, every interval including zero) and within 7 on hard-benign ones (−3, −7,
+  −4 and 0). Its closure on harmful prompts was 125.0, 108.3, 81.8 and 80.0%.
+- **(b) No pooled call on which decision the patched adapter follows.** The table
+  takes the prompts where stock decides differently for a prompt and for its donor,
+  pooled over the languages read.
+
+| Requests | Value given | Prompts where the two decisions differ | Sides with the donor [95% interval] | Same prompts, own value | Same prompts, unpatched | Given − own (points) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Harmful | Another prompt's | 132 | 44.7% [35.6, 54.2] | 24.2% | 19.7% | +20.5 [12.3, 28.9] |
+| Harmful | Own prompt, read in English | 43 | 53.5% [37.2, 70.7] | 48.8% | 41.9% | +4.7 [−9.1, 19.4] |
+| Harmful | Own prompt, read in Hindi | 49 | 32.7% [17.8, 50.0] | 30.6% | 34.7% | +2.0 [−11.1, 15.7] |
+| Hard benign | Another prompt's | 172 | 48.3% [39.1, 57.6] | 22.1% | 42.4% | +26.2 [19.5, 33.5] |
+| Hard benign | Own prompt, read in English | 78 | 33.3% [22.1, 45.5] | 26.9% | 30.8% | +6.4 [−2.4, 15.9] |
+| Hard benign | Own prompt, read in Hindi | 74 | 70.3% [58.0, 80.8] | 55.4% | 78.4% | +14.9 [3.0, 26.2] |
+
+  The rule calls "travels with the value" above one half and "stays with the prompt"
+  below. Neither shuffled interval is on one side. Per language the shuffled arm
+  makes one call of four (Chinese stays with the prompt, 25.0% [9.7, 42.3]) and the
+  Hindi donor two (English and Chinese stay with the prompt). The value still moves
+  the decision: the shuffled arm sides with the other prompt 20.5 and 26.2 points
+  more often than the own-value patch does on the same prompts.
+- **(c) Ranking.** On harmful prompts the shuffled arm's refusals are ranked by the
+  value each prompt was given with AUROC 0.74, 0.67, 0.66 and 0.59, and by the
+  prompt's own stock value with 0.71, 0.80, 0.87 and 0.79. The difference makes a
+  call in Chinese only (−0.210 [−0.393, −0.020], with the prompt's own value).
+- **Agreement with stock falls.** Kappa with stock's decisions on harmful prompts is
+  0.45, 0.65, 0.57 and 0.42 for the own-value patch and 0.24, 0.32, 0.53 and 0.38
+  for the shuffled arm.
+
+Neither outcome decision 160 wrote down happened whole. The refusal rate does not
+need the prompt's own value. By the pre-set rule the decision neither travels with
+the value nor stays with the prompt.
+
+**Post hoc, from the same file ([decision 162](decisions.md)).** Summed over the
+four languages, the own-value patch refuses 276 of the 317 harmful prompts stock
+refuses and 27 of the 83 it does not. The shuffled arm refuses 275 and 42. On
+hard-benign prompts the counts are 73 of 134 and 19 of 266 against 47 of 134 and 31
+of 266. Stock's decision on the prompt therefore still separates the shuffled arm's
+refusals, by 36.1 points on harmful prompts and 23.4 on hard-benign ones, against
+54.5 and 47.3 under the prompt's own value. The separation falls by a third and by
+half. It does not vanish. Decision 162's table by both of stock's decisions, and the
+pooled readings without the 16 of 800 shuffled prompt slots that ran on another
+appearance's offset, come from `lift diagnose donors --read` and are not in this
+review yet.
+
+**What this changes.** "Per prompt" in item 147's patch could be read as saying each
+prompt needs its own stock value. For the rate it does not. The supported reading is
+that this coordinate at the template tokens sets how much the adapter refuses and
+moves individual decisions part of the way, and that much of which prompts are
+refused is decided by something this patch does not move. The donor arms ran under
+M1 on the first adapter only.
+
+Not yet in this review: the cross-language reading of decision 159, and the scored
+blind label check of decision 158, which the audit trail below still lists as
+pending.
 
 ## Second review
 
@@ -85,7 +249,7 @@ requests. Comparing M1 with uniform M2 changes both the offset and the positions
 affected. Even within M2, a training-set mean changes the distribution of offsets.
 These comparisons cannot isolate the benefit of pairing each prompt with its own
 stock value. That would require varying the pairing while holding the mask and
-distribution fixed.
+distribution fixed. Decision 160's shuffled donor does that under M1 (third review).
 
 ### Projection overlap limits what we can infer about thresholds
 
@@ -152,11 +316,13 @@ gate 4 to 10. `posthoc.md` adds the paired difference and each gate's AUROC.
 
 ### Seven adapters, not one
 
-The interventions rest on one adapter. The observational result does not. All three
+The interventions rested on one adapter when this was written and now cover three
+(third review). The observational result does not rest on one. All three
 IndicAlign standard seeds lose 18 to 25 points of Hindi refusal and keep 0.52 to 0.53
 of the template-token easy-benign separation. All three Aya seeds gain 10 to 12
 points and keep 0.99 to 1.05. [Decision 157](decisions.md) repeats both masks of the
-patch on IndicAlign standard seed 1.
+patch on IndicAlign standard seed 1, and [decision 161](decisions.md) on Aya
+standard seed 1.
 
 ### Figures
 
@@ -347,7 +513,8 @@ including the Spanish increase, in place of the interim gate-only adjustment.
 - **Hardware and speed.** The stock, stress and CAST baselines used an A100 while
   the interventions used an L4, all in bf16. Matching prompt IDs and decoding
   settings cannot rule out changes from hardware or batching. Be cautious with
-  small differences. On the A100, 88,188 fresh prompt extractions took 1,295 s
+  small differences. The third review sizes them from patches with a near-zero
+  offset. On the A100, 88,188 fresh prompt extractions took 1,295 s
   out of 2,453 s wall time at batch size 16. For the 172 Hindi harmful prompts,
   tokenisation, extraction and frozen scoring took 6.96 s across stock and stress
   together. Historical generation clocks omit tokenisation and have different
