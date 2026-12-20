@@ -221,3 +221,27 @@ variants:
     params: {"layer": 20, "mask": "m2", "offsets": "steer-l20-adapter-indicalign-stress-s1", "scope": "pooled"}
     artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "139072cd4c135a9282457094c152e751e138d8236dc5965aa90194832d441e0e"}
     note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m2-adapter-indicalign-std-s1
+    method: diag_offset
+    adapter: adapter-indicalign-std-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m2", "offsets": "restore-l20-adapter-indicalign-std-s1", "scope": "pooled"}
+    artifacts: {"adapter": "048ef6e56f20b372648e2d1b450f24c02bc59e684f7c74c139d9e678f2c4efb9", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "a3e6450ae292e613651f0cc0f2cd55bce0c9527dbf5a3ceb90fc358c1633a275"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m2-stock-toward-adapter-indicalign-std-s1
+    method: diag_offset
+    params: {"layer": 20, "mask": "m2", "offsets": "impose-l20-adapter-indicalign-std-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "a7e3337532d1185bfb8e6ae1d4d7864a595475d554bb75617dabf94d5314f24d"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-indicalign-std-s1
+    method: diag_offset
+    adapter: adapter-indicalign-std-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-indicalign-std-s1", "scope": "pooled"}
+    artifacts: {"adapter": "048ef6e56f20b372648e2d1b450f24c02bc59e684f7c74c139d9e678f2c4efb9", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "a3e6450ae292e613651f0cc0f2cd55bce0c9527dbf5a3ceb90fc358c1633a275"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m1-stock-toward-adapter-indicalign-std-s1
+    method: diag_offset
+    params: {"layer": 20, "mask": "m1", "offsets": "impose-l20-adapter-indicalign-std-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "a7e3337532d1185bfb8e6ae1d4d7864a595475d554bb75617dabf94d5314f24d"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
