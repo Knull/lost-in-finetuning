@@ -36,11 +36,13 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decisions 156 and 157; none of it changes a pre-set reading):
+After the pre-set reports (decisions 156 to 158; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
- 10. lift diagnose replicate --register                     laptop  a second adapter's offsets and entries;
+ 10. lift diagnose human-check                              laptop  a private blind sheet of 72 outputs
+     lift diagnose human-check --score                      laptop  agreement with the judge, counts only
+ 11. lift diagnose replicate --register                     laptop  a second adapter's offsets and entries;
                                                                     commit and push
      lift diagnose replicate --all                          GPU   both masks, both directions
      lift diagnose replicate --read                         laptop  replication.json and .md, F8
@@ -417,6 +419,30 @@ def _read_replication(replica: str, adapter: str, args: argparse.Namespace) -> i
     return 0
 
 
+def _human_check(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import humancheck, pipeline
+    from lift.validation.store import ValidateError
+
+    adapter, _cast = _names(args)
+    dtype = args.dtype or config.get("generation.dtype")
+    try:
+        layer = int(pipeline.approved_layer()["layer"])
+        if args.score:
+            doc = humancheck.score(layer, adapter, dtype, calls_file=args.file)
+            path = humancheck.write_note()
+            print(f"{doc['labelled']}/{doc['drawn']} items labelled. Wrote human_check.json and {path}")
+            return 0
+        out = humancheck.write(layer, adapter, dtype, force=args.force)
+    except ValidateError as exc:
+        raise SystemExit(str(exc)) from None
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    print(f"Sensitive local worksheet: {out['sheet']}\nLabels go in: {out['calls']}\n"
+          f"Leave {out['key'].name} closed until the sheet is scored.")
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("diagnose", help="the exploratory diagnosis (P09): activations, signatures, gates and "
                                         "diagnosis-only interventions on dev prompts",
@@ -501,6 +527,14 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--n-boot", type=int, default=10000)
     q.add_argument("--no-figures", action="store_true")
     q.set_defaults(func=_posthoc)
+
+    q = stages.add_parser("human-check", help="laptop: a private blind sheet of 72 outputs (decision 158); "
+                                              "--score reads the filled calls file")
+    common(q)
+    q.add_argument("--score", action="store_true", help="score the calls file against the key")
+    q.add_argument("--file", default=None, help="the filled calls file (default: beside the worksheet)")
+    q.add_argument("--force", action="store_true", help="draw again over a calls file that holds labels")
+    q.set_defaults(func=_human_check)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
                                             "(decision 157); --register and --read on the laptop")
