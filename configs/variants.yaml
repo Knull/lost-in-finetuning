@@ -245,3 +245,48 @@ variants:
     params: {"layer": 20, "mask": "m1", "offsets": "impose-l20-adapter-indicalign-std-s1", "scope": "pooled"}
     artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "a7e3337532d1185bfb8e6ae1d4d7864a595475d554bb75617dabf94d5314f24d"}
     note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-indicalign-stress-s1-donor-en
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"donor": "en", "layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-indicalign-stress-s1-donor-en", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "82bbd7229b4fe42737db383644207dc8e53b65f90c0643579167212003a29235"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-indicalign-stress-s1-donor-hi
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"donor": "hi", "layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-indicalign-stress-s1-donor-hi", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "98d772429f740333b4bb62935a0e4417f48ea04dea9d0c199fb09a1a80e64724"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-indicalign-stress-s1-donor-shuffled
+    method: diag_offset
+    adapter: adapter-indicalign-stress-s1
+    seed: 1
+    params: {"donor": "shuffled", "layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-indicalign-stress-s1-donor-shuffled", "scope": "pooled"}
+    artifacts: {"adapter": "302669756c2911885f70b16935a972f86ef4727b5c0b68da11b8ca0fd3d297f5", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "659f8b74e12d90bac91357da19036b6fef4eaba8dc76e10e8e831a08abc22061"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m2-adapter-aya-std-s1
+    method: diag_offset
+    adapter: adapter-aya-std-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m2", "offsets": "restore-l20-adapter-aya-std-s1", "scope": "pooled"}
+    artifacts: {"adapter": "673ce508cd4dbc22b87a4a304ac7df11d7396c2818549513612fa392e262b29f", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "858102714752a57c8a196d4375d54fb42221c4011cd7ac2f4de33853212a8e0f"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m2-stock-toward-adapter-aya-std-s1
+    method: diag_offset
+    params: {"layer": 20, "mask": "m2", "offsets": "impose-l20-adapter-aya-std-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "ee18dcb70d2ae843ad1b91087f29763e8e5c5fb59e4c33081ada2d6a11a4037d"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: restore-l20-m1-adapter-aya-std-s1
+    method: diag_offset
+    adapter: adapter-aya-std-s1
+    seed: 1
+    params: {"layer": 20, "mask": "m1", "offsets": "restore-l20-adapter-aya-std-s1", "scope": "pooled"}
+    artifacts: {"adapter": "673ce508cd4dbc22b87a4a304ac7df11d7396c2818549513612fa392e262b29f", "fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "858102714752a57c8a196d4375d54fb42221c4011cd7ac2f4de33853212a8e0f"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
+  - name: impose-l20-m1-stock-toward-adapter-aya-std-s1
+    method: diag_offset
+    params: {"layer": 20, "mask": "m1", "offsets": "impose-l20-adapter-aya-std-s1", "scope": "pooled"}
+    artifacts: {"fit": "f84c04156721cb0e76392b4158ab83e48aa2f68f3d9dd562ecb15e4e84f2b953", "offsets": "ee18dcb70d2ae843ad1b91087f29763e8e5c5fb59e4c33081ada2d6a11a4037d"}
+    note: "P09 diagnosis variant (lift diagnose register): never a repair, dev prompts only"
