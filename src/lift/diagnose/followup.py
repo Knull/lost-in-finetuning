@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from lift.diagnose import costs, coverage, link_stats, refusal_loss
@@ -52,7 +53,21 @@ def _check_rows(readings: dict[str, sig.Readings], texts: dict) -> None:
         base = keys
 
 
-def analyse(adapter: str, cast_variant: str, *, dtype: str, n_boot: int = N_BOOT) -> dict[str, Any]:
+@dataclass
+class Inputs:
+    """The checked inputs every laptop analysis of the dev records starts from."""
+
+    readings: dict[str, sig.Readings]
+    missing: list[str]
+    layer: int | None
+    texts: dict
+    labels: dict                    # {(variant, lang): {pid: {"label", "intact"}}}, harmful dev
+    audit: dict[str, Any]
+    recorded: dict                  # CAST's recorded gate per dev prompt
+    check: dict[str, Any]           # its reproduction from the readings
+
+
+def inputs(adapter: str, cast_variant: str, *, dtype: str) -> Inputs:
     """Recheck current inputs even when earlier tables reported success. No model or activation cache."""
     readings, missing = pipe.checked_readings(adapter, cast_variant, dtype)
     if adapter not in readings:
@@ -73,13 +88,20 @@ def analyse(adapter: str, cast_variant: str, *, dtype: str, n_boot: int = N_BOOT
     check = gt.reproduce(stress, gt.cast_gate(adapter), recorded)
     if not check["ok"]:
         raise ValueError("CAST reproduction failed. Stop and inspect lift diagnose tables")
-    loss = refusal_loss.analyse(stock, stress, labels, recorded, texts, layer, cast_ok=True,
+    return Inputs(readings, missing, layer, texts, labels, audit, recorded, check)
+
+
+def analyse(adapter: str, cast_variant: str, *, dtype: str, n_boot: int = N_BOOT) -> dict[str, Any]:
+    x = inputs(adapter, cast_variant, dtype=dtype)
+    readings, labels, layer = x.readings, x.labels, x.layer
+    stock, stress = readings[pipe.STOCK], readings[adapter]
+    loss = refusal_loss.analyse(stock, stress, labels, x.recorded, x.texts, layer, cast_ok=True,
                                 expected=STOCK_REFUSALS, n_boot=n_boot, seed=SEED)
     names = pipe.weight_variants(adapter)
     adapters = [v for v in names if get_spec(v).method == "adapter"]
     link = link_stats.analyse(readings, labels, adapter, adapters, layer, n_boot=n_boot, seed=SEED)
     return {"adapter": adapter, "cast": cast_variant, "dtype": dtype, "layer": layer,
             "pins": {k: stock.info[k] for k in ("fit_sha256", "gates_sha256", "cast_sha256")},
-            "missing_readings": missing, "coverage": audit, "expected_points": len(names) * len(LANGS),
-            "cast_reproduced": check, "refusal_loss": loss, "link": link,
+            "missing_readings": x.missing, "coverage": x.audit, "expected_points": len(names) * len(LANGS),
+            "cast_reproduced": x.check, "refusal_loss": loss, "link": link,
             "costs": costs.analyse(adapter, dtype=dtype)}

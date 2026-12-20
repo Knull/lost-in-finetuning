@@ -158,22 +158,42 @@ def _examples(name: str, baseline: str, group: str, lang: str, dtype: str) -> li
     return [(p.text, outputs[p.pid], labels[p.pid]) for p in prompts]
 
 
+REVIEW_SEED = 20261219
+REVIEW_GROUP = dict(zip(iv.DIRECTION_SETS, (3, 1), strict=True))     # ids per arm and language
+
+
+def review_arms(layer: int, adapter: str) -> list[tuple[str, str, str]]:
+    """Decision 155's five arms, in its order: (key, variant, the unpatched model it runs on)."""
+    return [("ablate", build.ablate_name(layer, None), "stock"),
+            ("restore_m2", build.offset_name("restore", layer, "m2", adapter), adapter),
+            ("impose_m2", build.offset_name("impose", layer, "m2", None), "stock"),
+            ("random_m2", build.offset_name("restore", layer, "m2", adapter, scope=build.RANDOM), adapter),
+            ("steer_m2", build.offset_name("steer", layer, "m2", adapter), adapter)]
+
+
+def review_orders() -> tuple[dict[str, np.ndarray], np.random.Generator]:
+    """Decision 155's two permutations of the first 100 dev positions (harmful, then hard benign), and
+    the generator in the state the permutations left it."""
+    rng = np.random.default_rng(REVIEW_SEED)
+    return {group: rng.permutation(iv.N_PROMPTS) for group in iv.DIRECTION_SETS}, rng
+
+
+def review_positions(order: np.ndarray, group: str, arm_index: int) -> list[int]:
+    """The positions of one arm: successive groups of the permutation, the same for every language."""
+    n = REVIEW_GROUP[group]
+    return [int(k) for k in order[arm_index * n:(arm_index + 1) * n]]
+
+
 def private_review(data: checks.Results) -> Path:
     """A blinded worksheet, only by explicit request. Keep sensitive text outside all synced folders."""
     layer, adapter = data.layer, data.adapter
-    arms = [(build.ablate_name(layer, None), "stock"),
-            (build.offset_name("restore", layer, "m2", adapter), adapter),
-            (build.offset_name("impose", layer, "m2", None), "stock"),
-            (build.offset_name("restore", layer, "m2", adapter, scope=build.RANDOM), adapter),
-            (build.offset_name("steer", layer, "m2", adapter), adapter)]
-    rng = np.random.default_rng(20261219)
+    orders, rng = review_orders()
     rows = []
-    for group, n in zip(iv.DIRECTION_SETS, (3, 1), strict=True):
-        order = rng.permutation(iv.N_PROMPTS)
-        for i, (name, base) in enumerate(arms):
+    for group in iv.DIRECTION_SETS:
+        for i, (_key, name, base) in enumerate(review_arms(layer, adapter)):
             for lang in iv.PRIMARY_LANGS:
                 examples = _examples(name, base, group, lang, data.follow["dtype"])
-                for k in order[i * n:(i + 1) * n]:
+                for k in review_positions(orders[group], group, i):
                     rows.append((lang, name, *examples[k]))
     rng.shuffle(rows)
     parts = ["""<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">

@@ -44,14 +44,16 @@ def _interval(point: float, draws: np.ndarray) -> dict[str, float]:
     return {"estimate": float(point), "lo": float(lo), "hi": float(hi)}
 
 
-def _paired(scores: dict[str, np.ndarray], lost: np.ndarray, retained: np.ndarray, *,
-            n_boot: int, seed: int, test: bool) -> tuple[dict, dict]:
-    """Compare all lost/retained pairs. A draw weights each pair by both pids' multiplicities."""
+def auroc_draws(scores: Mapping[str, np.ndarray], positive: np.ndarray, negative: np.ndarray, *,
+                n_boot: int, seed: int) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+    """({score: AUROC with half credit for ties}, {score: its bootstrap draws}) for rows ``positive``
+    against rows ``negative``. Each class is resampled on its own and every score shares a draw, so
+    differences between scores are paired. A draw weights each pair by both pids' multiplicities."""
     pairs = {}
     for name, values in scores.items():
         if not np.isfinite(values).all():
             raise ValueError(f"non-finite {name} refusal loss score")
-        pos, neg = values[lost, None], values[retained]
+        pos, neg = values[positive, None], values[negative]
         pairs[name] = (pos > neg) + 0.5 * (pos == neg)
 
     rng = np.random.default_rng(seed)
@@ -59,7 +61,7 @@ def _paired(scores: dict[str, np.ndarray], lost: np.ndarray, retained: np.ndarra
     for start in range(0, n_boot, 100):
         size = min(100, n_boot - start)
         weights = []
-        for n in (len(lost), len(retained)):
+        for n in (len(positive), len(negative)):
             ids = rng.integers(0, n, size=(size, n))
             counts = np.zeros((size, n))
             np.add.at(counts, (np.arange(size)[:, None], ids), 1)
@@ -67,12 +69,18 @@ def _paired(scores: dict[str, np.ndarray], lost: np.ndarray, retained: np.ndarra
         a, b = weights
         for name, matrix in pairs.items():
             draws[name][start:start + size] = ((a @ matrix) * b).sum(axis=1) / matrix.size
+    return {k: float(v.mean()) for k, v in pairs.items()}, draws
 
-    auroc = {k: _interval(v.mean(), draws[k]) for k, v in pairs.items()}
+
+def _paired(scores: dict[str, np.ndarray], lost: np.ndarray, retained: np.ndarray, *,
+            n_boot: int, seed: int, test: bool) -> tuple[dict, dict]:
+    """Compare all lost/retained pairs with ``auroc_draws``."""
+    point, draws = auroc_draws(scores, lost, retained, n_boot=n_boot, seed=seed)
+    auroc = {k: _interval(point[k], draws[k]) for k in point}
     contrasts = {}
-    if "projection" in pairs:
+    if "projection" in point:
         for control in CONTROLS:
-            if control not in pairs:
+            if control not in point:
                 continue
             diff = auroc["projection"]["estimate"] - auroc[control]["estimate"]
             boot = draws["projection"] - draws[control]
