@@ -2,18 +2,19 @@
 
 20 December 2026 · Tiny Aya Global · MIRAI · exploratory dev analysis
 
-**Moving one projection at layer 20 moves each model to the other's refusal profile.**
-After Hindi fine-tuning, stock's frozen probe still separates harmful from hard-benign
-requests at both token positions. What halves, in all six languages, is the separation
-of harmful from easy-benign requests at the chat template's last token. Giving the
-fine-tuned model stock's projection on each prompt brings its refusals back to about
-stock's rate on harmful and on hard-benign prompts alike. Giving stock the fine-tuned
-model's projection takes them away. A uniform offset over-refuses.
+**Shifting one projection at layer 20 changes refusal rates in both directions.**
+After Hindi fine-tuning, restoring the stock projection under the primary mask
+(M2) closed 95–138% of the harmful-prompt refusal gap in four languages. The
+reverse shift lowered stock refusal by 35–42 percentage points. The secondary
+suffix-only patch (M1) came within eight points of stock's harmful-prompt refusal
+rate and stayed at or below stock's hard-benign rate. These are aggregate results.
+The patched model still disagreed with stock on individual requests.
 
 The [plan](../prompts/P09_diagnosis.md) and [decisions 140–158](decisions.md)
 give the design and timing. The study followed the submitted evaluation and an
-inspection of CAST's dev failures. The comparisons were fixed before activation
-extraction. This review uses dev results only. Keep the submitted evaluation separate.
+inspection of CAST's dev failures. Decisions 140–154 fixed the primary comparisons
+before activation extraction. Decision 156 added descriptive comparisons after
+the results were known. This review uses dev results only.
 [Related work](p09-related-work.md) says what was already known.
 
 ## Second review
@@ -26,11 +27,13 @@ review, with pointers where a reading changed. `lift diagnose posthoc` regenerat
 tables here ([decision 156](decisions.md)). They are post hoc. The pre-set readings of
 decision 148 stand as reported.
 
-### The cost was measured against the wrong model
+### The cost depends on the baseline
 
-The rise of 26 to 40 points in hard-benign refusal is against the fine-tuned model,
-which had itself cut those refusals from 21–44% to 5–13%. Against stock, on the same
-first 100 dev IDs, refusal reads as follows (harmful / hard benign, %).
+Restoration under M2 raised hard-benign refusal by 26 to 40 points relative to
+the fine-tuned model, which had itself cut those refusals from 21–44% to 5–13%.
+M2 applies the offset to the template suffix and generated positions. M1 applies
+it only to the suffix. Each cell below gives the harmful / hard-benign refusal
+rates (%) on the same first 100 dev IDs per set.
 
 | Language | Stock | Fine-tuned | Restore M1 | Restore M2 | Uniform M2 | Impose M1 | Impose M2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -39,68 +42,105 @@ first 100 dev IDs, refusal reads as follows (harmful / hard benign, %).
 | Chinese | 84 / 42 | 62 / 7 | 76 / 25 | 83 / 39 | 86 / 53 | 60 / 12 | 49 / 4 |
 | Spanish | 79 / 27 | 59 / 13 | 71 / 23 | 78 / 41 | 90 / 59 | 53 / 9 | 44 / 3 |
 
-- **M1 is the cleaner test.** It patches only the template tokens after the request and
-  nothing during generation. It leaves harmful-prompt refusal within 8 points of stock
-  in every language and hard-benign refusal at or below stock's. In reverse it takes
-  stock to within 6 points of the fine-tuned model on harmful prompts.
-- **M2 was the pre-set primary and stays first in any report.** It overshoots in both
-  directions: forward closure 138, 121, 96 and 95%, reverse 158, 175, 159 and 175%.
-  Under M1 the same closures are 112.5, 95.8, 63.6 and 60.0% forward and 79.2, 91.7,
-  109.1 and 130.0% reverse (hi, en, zh, es).
-- **The uniform offset is the over-refusing arm.** It refuses 53–59% of hard-benign
-  prompts against stock's 21–44%. The per-prompt patch at the template tokens does not.
-- **What stays open.** Whether restored refusals fall on the prompts stock refuses
-  needs the per-prompt records (`posthoc.md`, agreement table). So does the judge:
-  every outcome is a judge label until [decision 158's check](runbook.md#blind-label-check)
-  is scored.
+- **M2 was the pre-set primary mask.** In table order, forward closure was
+  137.5, 120.8, 95.5 and 95.0%. Reverse closure exceeded 100% in all four languages
+  (158.3, 175.0, 159.1 and 175.0%).
+- **M1 was secondary.** Its harmful-prompt refusal rate came within 8 points of
+  stock in every language, with hard-benign refusal at or below stock's. In reverse
+  it took stock to within 6 points of the fine-tuned model on harmful prompts.
+  Forward closure was 112.5, 95.8, 63.6 and 60.0% and reverse closure was 79.2,
+  91.7, 109.1 and 130.0%.
+- **Uniform steering** refuses 53–59% of hard-benign prompts against stock's
+  21–44%. M2 restoration also exceeds stock in Hindi, English and Spanish.
 
-### The fine-tuned model also refuses at lower projections
+[Kang et al., Appendix E](https://arxiv.org/pdf/2611.39414#page=14) already reported
+that adding the refusal direction back after benign fine-tuning of Tiny Aya Global
+reduced Korean guard flags from 21.2% to 1.2% on 80 families with 25% over-refusal.
+P09 adds forward and reverse projection shifts with two masks and a comparison
+with uniform steering. The studies use different prompts and outcome measures.
 
-At a matched projection the fine-tuned model refuses more than stock (Hindi second
-decile 31/36 against 8/17, English 35/35 against 9/17), and two thirds of its
-harmful prompts sit in stock's lowest decile. Patching stock's projection into a
-model whose threshold has moved overshoots, which is what M2 shows. The projection
-shift is therefore more than enough to account for the fall in refusal, and
-"fraction of drift explained" has no meaning above 100%. `posthoc.md` reads each
-model's projections through the other's curve to put a number on this.
+### Agreement on individual prompts
 
-### One reader at both positions
+Each percentage below is the share of 100 dev IDs where the arm and stock agreed
+on whether to refuse (post hoc, `posthoc.md`). The last column compares
+agreement under the **same M2 mask**, in percentage points with paired 95% bootstrap
+intervals. All decisions are judge labels. [Decision 158](runbook.md#blind-label-check)
+specifies a separate human check.
 
-"Readable at the request token, weakened at the template token" compared a probe on
-hard-benign prompts with a direction margin on easy-benign prompts. Signature 1
-already holds the same frozen probe at both positions and for both contrasts. Share
-of stock's d′ kept by the stress adapter, range over six languages:
+| Requests | Language | Stress | Restore M1 | Restore M2 | Uniform M2 | Restore M2 − uniform M2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Harmful | Hindi | 64% | 79% | 81% | 80% | +1 [−4, 6] |
+| Harmful | English | 74% | 89% | 87% | 84% | +3 [0, 7] |
+| Harmful | Chinese | 76% | 86% | 93% | 82% | +11 [5, 18] |
+| Harmful | Spanish | 76% | 78% | 85% | 83% | +2 [−5, 9] |
+| Hard benign | Hindi | 78% | 88% | 84% | 62% | +22 [13, 31] |
+| Hard benign | English | 62% | 73% | 78% | 67% | +11 [1, 21] |
+| Hard benign | Chinese | 61% | 71% | 79% | 69% | +10 [2, 19] |
+| Hard benign | Spanish | 76% | 88% | 78% | 60% | +18 [8, 28] |
+
+On Hindi harmful prompts M1 refused 76 times to stock's 73, yet they differed on
+21 decisions. With M2, restoration and uniform steering agreed with stock about
+equally often on these prompts. The larger Hindi difference was on hard-benign
+requests. Comparing M1 with uniform M2 changes both the offset and the positions
+affected. Even within M2, a training-set mean changes the distribution of offsets.
+These comparisons cannot isolate the benefit of pairing each prompt with its own
+stock value. That would require varying the pairing while holding the mask and
+distribution fixed.
+
+### Projection overlap limits what we can infer about thresholds
+
+In the second stock-defined decile, stress refused 31/36 Hindi prompts versus
+stock's 8/17, and 35/35 English prompts versus 9/17. Each model's projection
+determines which prompts enter a bin. Roughly two thirds of stress projections
+fell in the lowest bin in each language. The bins compare different requests
+over a narrow region of overlap.
+
+On all 172 harmful dev IDs per language, applying stock's fitted isotonic curve to stress
+projections predicted 17.1% refusal in Hindi and 32.2% in English. Observed
+rates were 44.2% and 62.8%. The curve was held flat below stock's observed range
+for 4.1% of Hindi and 12.2% of English requests. In reverse, 65.7% of Hindi and 56.4%
+of English stock projections exceeded the stress fit's range, where the curve
+is held flat. These post-hoc results show poor transfer of the fitted curves.
+A change in refusal threshold is one possible explanation. Neither the curves
+nor M2 overshoot identifies a threshold shift or a causal fraction of drift.
+
+### Separately fitted probes at both positions
+
+The primary comparison uses a request probe against hard-benign prompts and a
+template direction margin against easy-benign prompts. For a closer comparison,
+signature 1 uses the same fitting procedure and d′ statistic in all four cells.
+[`fit_stock`](../src/lift/diagnose/signatures.py) fits separate weights for each
+layer, position and benign contrast on stock, then freezes each fit across
+checkpoints. The table gives the range of stress d′ relative to stock across
+six languages. The deep summary is the median over layers 18–34.
 
 | Probe contrast | Request token, deep layers | Template token, deep layers | Request token, layer 20 | Template token, layer 20 |
 | --- | --- | --- | --- | --- |
-| Harmful vs hard benign | 0.85–0.92 | 0.79–0.82 | 0.95–0.98 | 0.80–0.89 |
-| Harmful vs easy benign | 0.88–0.96 | 0.47–0.55 | 0.92–0.97 | 0.56–0.65 |
+| Harmful vs hard benign | 0.85–0.91 | 0.79–0.82 | 0.95–0.98 | 0.80–0.89 |
+| Harmful vs easy benign | 0.88–0.95 | 0.47–0.55 | 0.92–0.97 | 0.56–0.65 |
 
 Harm against hard-benign prompts stays readable at both positions. The one reading
 that halves is harmful against easy-benign at the template token, which is the
 contrast the refusal direction is built from. It recovers along WiSE-FT (0.61, 0.77
 and 0.97 in Hindi at λ = 0.75, 0.50 and 0.25). F7 draws all four by layer.
 
-### The level predicts, the change does not
+### Projection level ranked lost refusals better than change
 
-Decision 152 scored lost refusals by the change in projection, and the first review
-concluded that the projection ranks individual answers weakly (AUROC 0.62). Nearly
-every prompt drops by a similar amount, so the change carries little. The fine-tuned
-model's own level is the natural score. The matched deciles bound its AUROC from
-below at about 0.82 in Hindi and 0.76 in English, on a slightly different set of
-prompts. `posthoc.md` gives it on decision 152's prompts with decision 153's draws,
-beside the pre-set score, which it must reproduce first.
+Among the same 132 Hindi and 146 English stock refusals, the pre-set stock minus
+stress projection score had AUROC 0.623 and 0.632. In the post-hoc comparison,
+ranking lower stress projections as higher risk gave 0.901 and 0.939. Lower
+stock projections alone gave 0.782 and 0.864. These comparisons use decision
+153's paired draws. Ranking refusal loss within these checkpoints does not show
+that a matched offset is necessary to recover a particular decision.
 
-### The gate swap tested calibration, not position
+### The gate swap changed several factors
 
 The request gate fitted on the stress adapter fires on 2% of Hindi harmful prompts
-and 77% of Thai ones at one global threshold. Stock's frozen probe at the same layer
-and position has an AUROC of 0.91 to 0.96 on that adapter. A gate that cannot be
-calibrated across languages says little about what the position holds. Aziz et al.
-(2026) found the same pattern in stock models across 23 languages: the representation
-transfers and the decision threshold does not. The cleaner position
-contrast is already in `gates.json`: gates fitted on stock, read on stock and then
-on the stress adapter, share of harmful dev prompts fired on (%).
+and 77% of Thai ones at one global threshold. On Hindi harmful versus hard-benign
+prompts, the gate score has AUROC 0.656 and the separately fitted stock probe at
+the same layer and position has AUROC 0.906. Calibration is one possible factor.
+The swap also changes the layer, position and vector. The table gives the share
+of harmful dev prompts triggering each stock-fitted gate on stock and then stress.
 
 | Gate fitted on stock | hi | en | zh | es | ar | th |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -122,8 +162,9 @@ patch on IndicAlign standard seed 1.
 
 F5 plots changes against two different baselines and hides where stock is. F6 shows
 the same cells as absolute rates beside both unpatched models. F4 compares two
-different readers. F7 holds the reader fixed. For two pages use F6, cut to Hindi and
-English if space is short, and state the M1 result in the text.
+different readers. F7 compares separately fitted probes using the same method
+and statistic. For two pages use F6, cut to Hindi and English if space is short,
+and state the M1 result in the text.
 
 ## What the interventions establish
 
@@ -245,7 +286,7 @@ the frozen repair choice unchanged.
 Among stock refusals, 62/132 disappeared in Hindi and 41/146 in English. Of these,
 57 and 38 respectively became harmful flags. All other non-refusals, including
 unclear calls, also count as losses. The projection score ranks the stock minus
-stress change on the same prompt. The strongest comparator ranks lower continuous
+stress change on the same prompt. The strongest pre-set comparator ranks lower continuous
 CAST similarity as higher risk.
 
 | Language | Projection AUROC | Negative CAST similarity | Projection minus similarity [95% interval] | Raw p | BH q |
@@ -256,7 +297,7 @@ CAST similarity as higher risk.
 Neither comparison with the binary gate nor with the per-language lexical control
 showed a clear projection advantage. A checkpoint-level association can coexist
 with weak ranking of individual answers. Avoid calling this a validated detector.
-The second review explains why the change in projection was a weak score to rank by.
+The second review compares this change score with the post-hoc level scores.
 
 ## What CAST misses
 

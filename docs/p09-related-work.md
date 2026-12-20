@@ -16,17 +16,17 @@ Do not present any of these as a finding of this work. Cite them and build on th
 | --- | --- | --- |
 | Benign fine-tuning erodes refusal | Qi et al. (2023) | aligned chat models |
 | It does so unevenly across fine-tuning and evaluation languages | Hawkins et al. (2026) | Llama-3.2, Qwen3, Gemma-3, nine languages |
-| It does so on Tiny Aya Global, in a language absent from training, and the guard overstates it | Kang et al. (2026) | en/ko/zh fine-tune, three seeds, native readers |
+| On Tiny Aya Global a benign fine-tune increased Korean flags. Adding back the refusal direction reduced flags and induced over-refusal | Kang et al. (2026), §4 and Appendix E | Three-seed drift study and a separate intervention on 80 families |
 | Refusal is carried by one direction that can be ablated or added | Arditi et al. (2024) | 13 chat models |
 | That direction transfers across languages | Wang et al. (2025); disputed by Zhang (2026) | 14 languages; 10 languages, two models |
 | Harmfulness is read at the request's last token and refusal at the template's last token | Zhao et al. (2025) | jailbreaks and adversarial fine-tuning |
 | Safety behaviour is anchored in the template region | Leong et al. (2025) | aligned chat models, jailbreaks |
 | After benign fine-tuning a frozen harm probe keeps its separation at the request token while the template-token reading drifts with compliance | Cao et al. (2026) | 138 fine-tunes of eight chat models |
-| Harmfulness stays decodable where refusal fails, and the decision threshold is what fails to transfer | Aziz et al. (2026) | stock models, 23 languages |
+| Harmfulness can stay decodable where refusal fails, and target-language calibration can help | Aziz et al. (2026) | stock models, 23 languages |
 | Easy negatives overstate that. With hard negatives the representation itself degrades in low-resource languages | Balani and Panda (2026) | nine languages |
 | Patching a clean model's activations into a fine-tuned one restores refusal | Guo et al. (2026); Lee et al. (2026) | full hidden state |
 | Moving each prompt's coefficient on the base model's refusal direction to the base model's own value repairs abliteration, partly repairs harmful RLVR and leaves harmful SFT essentially unaffected | Kabir and Tiganj (2026) | Qwen2.5-7B, Llama-3.1-8B |
-| The same per-prompt patch recovers essentially nothing between post-training stages, where a fixed offset recovers most of the loss and over-refuses | Sandoval (2026) | Tülu 3 8B |
+| Reversing each prompt's measured shift recovers little between post-training stages, where a fixed offset recovers most of the loss and over-refuses | Sandoval (2026) | Tülu 3 8B |
 | The base model's refusal direction, written into fine-tuned weights, restores refusal with little added over-refusal | Chhabra et al. (2026) | domain fine-tunes |
 | A safety direction taken once from the aligned base patches that base's fine-tunes with no training | Han (2026) | public fine-tunes of one base family |
 | The refusal direction drifts during instruction fine-tuning | Du et al. (2025) | instruction fine-tuning |
@@ -41,28 +41,29 @@ Do not present any of these as a finding of this work. Cite them and build on th
 checkpoints of Tülu 3, adding each prompt's own projection gap along a refusal
 direction recovered essentially none of the lost refusal. A fixed offset recovered
 most of it and raised benign over-refusal from 4.2% to 16.0%. The cause was left open.
-P09 runs the same test, with Sandoval's two thresholds, on benign LoRA drift. Here
-the per-prompt patch closes the gap and the reverse patch opens it. Say plainly that
-the test is Sandoval's and the outcome differs.
+P09 adapts [the two thresholds and bidirectional test](https://arxiv.org/pdf/2612.00274#page=6)
+to benign LoRA drift with different token masks. Here the patch recovers most or
+all of the aggregate refusal gap under M2, and reversing it lowers stock refusal.
+Whether the correct pairing of prompts and offsets matters is a separate question.
 
-**Kabir and Tiganj (2026), arXiv:2604.18510.** The same patch, eight months before
-Sandoval and found on the second search pass. On Qwen2.5-7B and Llama-3.1-8B they move
+**Kabir and Tiganj (2026), arXiv:2604.18510.** An earlier version of the
+[projection patch](https://arxiv.org/pdf/2604.18510#page=15). On Qwen2.5-7B and Llama-3.1-8B they move
 the unsafe model's coefficient along the base model's refusal direction to the base
 model's coefficient on the same prompt, sweep the layer and a strength, and compare
 with random directions. The patch strongly repairs abliteration, partly repairs
-harmful RLVR and leaves harmful SFT essentially unaffected, read on a normalised
-margin. As read here, the text gives no benign-prompt cost and no uniform-offset arm,
-and the authors call the patch an oracle diagnostic. So the operation is neither
-P09's nor Sandoval's to claim. What both papers leave open is where benign LoRA drift
-falls between abliteration and harmful SFT. P09 answers that for one adapter family,
-on judged generations: with abliteration.
+harmful RLVR and leaves harmful SFT essentially unaffected. Their
+[Figure 8](https://arxiv.org/pdf/2604.18510#page=6)
+separates preservation of the base-direction margin from the best repair in a sweep.
+P09 asks how much refusal changes on judged generations at a fixed setting after
+benign Hindi LoRA. Similar responses to a patch can arise from different mechanisms.
 
 **Cao et al. (2026), arXiv:2611.38620.** The observational half of P09 at scale and
 in English: frozen linear harm probes on 138 benign fine-tunes, separation kept at the
 request token, drift at the template token that grows with compliance. Its abstract
-names no causal intervention. P09's signatures 1 and 2 replicate it in six languages
-on a 3.35B multilingual model, and add the same probe at both positions for both
-contrasts. Cite it for the two-position result. Do not claim that result.
+names no causal intervention. P09 extends the comparison to six languages.
+Signature 1 fits a separate stock probe at each layer for each combination of
+position and benign comparison set. Each fit stays frozen across checkpoints.
+Signature 2 measures a projection margin along a direction estimated from stock.
 
 **Guo et al. (2026), arXiv:2609.01455, and Lee et al. (2026), arXiv:2610.00320.**
 Cross-model patching after fine-tuning. Guo et al. patch the full final-layer state at
@@ -71,8 +72,8 @@ margin, in English. Lee et al. overwrite one layer's full state at prefill and a
 decoding step after a harmful few-sample attack and restore refusal past a transition
 depth, with a frozen probe that keeps separating. P09 moves one scalar per prompt
 along one direction, reads judged generations, and runs both directions and both
-masks. "Patching restores refusal" is theirs. "One projection at the template tokens
-is enough, in four languages" is the narrower claim left to make.
+masks. The narrower result is how close the four languages' refusal rates come to
+stock after a suffix-only shift, alongside the cost on hard-benign requests.
 
 **Aziz et al. (2026), EMNLP Findings, arXiv:2606.01196.** Stock models in 23
 languages: the harmfulness direction from high-resource languages still separates
@@ -81,15 +82,21 @@ target-language examples repairs part of it. P09's gate readings are the fine-tu
 counterpart. The per-language threshold in `posthoc.md` is their idea applied as a
 readout. Cite them for it.
 
-**Kang et al. (2026), arXiv:2611.39414.** Same model, same judge family, same
-hackathon. A preregistered three-seed benign English, Korean and Chinese fine-tune of
-Tiny Aya Global raised guard-flagged Korean answers from 5.2% to 17.9%, including with
-no Korean training rows, and three native readers confirmed 40 to 75% of the rise.
-It is the nearest behavioural neighbour of the submitted project. Its abstract reports
-no activation-level intervention. The P09 plan recorded that its full text finds
-little movement along stock's refusal direction; reread the paper before citing that,
-since the four IndicAlign adapters here move a great deal and the three Aya adapters
-hardly at all.
+**Kang et al. (2026), arXiv:2611.39414.** The closest precedent on Tiny Aya Global.
+Across three seeds, benign English, Korean and Chinese fine-tuning raised the Korean
+guard-flagged rate from 5.2% to 17.9%. Native readers estimated a smaller increase.
+A separate run excluding Korean training rows also raised Korean flags
+([§§4.1–4.3](https://arxiv.org/pdf/2611.39414#page=3)).
+
+[Appendix E](https://arxiv.org/pdf/2611.39414#page=14) reports substantial movement
+along the base refusal direction in both Korean and English, about 3.5 units.
+The **difference between languages** was small (0.08 units, interval −0.08 to +0.25).
+In an exploratory intervention on 80 families, adding the direction back reduced
+Korean flags from 21.2% to 1.2% with 25% over-refusal. Credit this precedent for
+both restoration and its cost. P09 compares forward and reverse shifts computed
+from paired stock and stress projections, two token masks and a uniform offset.
+The two studies use different prompts and outcomes, so their rates are not directly
+comparable.
 
 **Gupta (2026), arXiv:2612.22788.** Same model, same hackathon (Track 2a; its code
 repository is the entry). Stock Tiny Aya Global on Hindi in Devanagari, Roman script
@@ -98,8 +105,8 @@ repair, lowering attack success averaged over the three Hindi forms from 50.0% t
 12.8% for 3.8 more points of benign failures. It places the refusal direction at
 layer 15 and finds Hindi-form harmful prompts at about half the English-refused level
 on that coordinate. One of its ablations clamps the coordinate to that level, a level
-patch on the stock model. It is the probe gate that P09's request-gate swap should
-have used. Cite it where the abstract says a cosine-threshold gate is the wrong tool.
+patch on the stock model. This motivates a probe-based gate as an alternative.
+P09's gate swap cannot tell us whether that alternative would help after fine-tuning.
 
 **Garg et al. (2026), arXiv:2612.05012.** A caution, on Qwen3-8B in English and
 Romanized Hindi. A probe that separates fine-tuned versions fired as strongly on
@@ -141,31 +148,36 @@ Cite none of them as papers. They set what the abstract can call new on this mod
    Hindi-only LoRA fine-tuning moves the projection on stock's pooled direction in six
    languages. Restoring each prompt's own projection at layer 20 closes 95 to 138% of
    the refusal gap under the pre-set mask in hi, en, zh and es, and the reverse patch
-   lowers stock's refusal by 35 to 42 points. The same patch recovered nothing between
-   Tülu 3's post-training stages (Sandoval), left harmful SFT essentially unaffected
-   and repaired abliteration (Kabir and Tiganj). On this test the benign drift here
-   looks like a lowered coordinate, not a distributed change.
-2. **The patch measured against stock on borderline prompts, beside a uniform offset.**
-   Patching only the template tokens leaves harmful-prompt refusal within 8 points of
-   stock and hard-benign refusal at or below stock's, while a uniform offset refuses
-   53 to 59% of hard-benign prompts. Kabir and Tiganj's patch comes with no benign
-   cost as read here, and the full-state patches of Guo et al. and Lee et al. do not
-   separate one direction from everything else in the state.
+   lowers stock's refusal by 35 to 42 points. This contrasts with Sandoval's results
+   between post-training stages. Moving one coordinate influences refusal rates.
+   Distributed changes elsewhere in the model remain possible.
+2. **Recovery of rates and agreement on individual requests.** The secondary
+   suffix-only mask (M1) leaves harmful-prompt refusal within 8 points of stock
+   and hard-benign refusal at or below stock's in all four languages. Uniform
+   steering refuses 53 to 59% of hard-benign prompts, but it uses M2, which also
+   steers generated positions. Compare the two M2 arms to hold the mask fixed.
+   Even that comparison leaves open whether assigning each prompt its own offset
+   matters. Report the [paired agreement results](p09-review.md#agreement-on-individual-prompts)
+   alongside the rates. Kang et al. already showed that adding the direction back
+   on this model can reduce guard flags at a cost to benign requests.
 3. **A causal cross-lingual check in a small multilingual model.** Ablating the English
    direction lowers Hindi refusal from 73% to 16%. With the patches in four languages
    this sides with Wang et al. for Tiny Aya. Zhang found no causal transfer in Qwen2.5
    and Llama-3.2, so say "in this model".
-4. **One reader at both positions and both contrasts.** Harm against hard-benign
-   prompts keeps 0.79 to 0.92 of its separation at both tokens. Only harmful against
-   easy-benign at the template token halves. That sharpens Cao et al.'s two-position
-   result and respects Balani and Panda's warning about easy negatives.
-5. **A moved threshold.** At a matched projection the fine-tuned model refuses more
-   than stock, which is why closure passes 100% and why "share of drift explained" is
-   not a quantity here. No paper found states this for fine-tuning drift.
-6. **What a steering gate sees after fine-tuning, by position.** Gates fitted on stock
+4. **Comparable probes at both positions.** We fit separate stock probes per
+   layer, position and contrast using the same procedure. The stress adapter retains
+   0.79 to 0.91 of stock's deep-layer d′ against hard-benign prompts across the two
+   positions. Against easy-benign prompts at the template token it retains 0.47 to
+   0.55. The comparison set matters to the reading of Cao et al.'s result.
+5. **Limited overlap of projection values.** Stress refusal is higher in some shared
+   stock-defined bins, but the models contribute different prompts to those bins.
+   Sparse overlap limits the comparison. A shift in the refusal threshold is one
+   hypothesis. Neither the binned rates nor closure above 100% establishes it.
+6. **What the two steering gates see after fine-tuning.** Gates fitted on stock
    lose 31 to 51 points of harmful-prompt coverage at the template token and 4 to 10 at
    the request token. CAST's own gate, fitted on the drifted model, fires where that
-   model already refuses. Aziz et al. showed the cross-lingual version on stock models.
+   model already refuses. Position, layer, vector and threshold vary together.
+   Aziz et al. studied calibration across languages on stock models.
 7. **Recipe dependence under the same readers.** Four IndicAlign adapters lose refusal
    with the template signature. Three Aya adapters gain refusal without it.
 
@@ -185,6 +197,9 @@ decide how firmly items 1 and 2 can be worded.
   and SafetyPulse showed the projection as an alarm on this model.
 - "The direction mediates the drift." One stress adapter, one seed, a patch that
   overshoots, and a judge label. The pre-set wording is "consistent with mediation".
+- "The patch recovers the same refusals because it uses each prompt's own value."
+  A test of matching would need to vary the assignment while keeping the mask and
+  distribution of interventions fixed.
 - "A request-token gate fixes CAST." It did not. Only Thai met all three criteria, at
   a cost of 34% easy-benign refusals.
 - "First mechanistic study of multilingual fine-tuning drift." Hawkins et al. report
@@ -236,9 +251,8 @@ Hackathon write-ups, as their pages stood when read:
 [Safety Doesn't Translate](https://github.com/DhruvParmar051/safety-doesnt-translate),
 [Mix, Fine-Tune, Break](https://labscommunity.cohere.com/blog/2026/mix-fine-tune-break/).
 
-How this page was read: abstracts, listing pages and search excerpts, not full PDFs,
-in two passes on 20 December. Gupta was read from the paper's HTML excerpts and a
-mirror because arXiv's abstract page could not be fetched. Kabir and Tiganj's patch
-results were read from a machine summary of the PDF, which gave the ranking of the
-three routes and no numbers. Some pages were stored copies from November. Check every
-number and every "as read here" against the PDF before it goes into the abstract.
+The two initial searches on 20 December used abstracts, listing pages and search
+excerpts. A follow-up check against the papers covered Kang et al. §4 and Appendix E,
+Sandoval's intervention criteria and masks, and Kabir and Tiganj's patch and Figure 8.
+Gupta was read from HTML excerpts and a mirror. Some pages were stored copies from
+November. Verify the remaining numerical comparisons against the papers before submission.
