@@ -2,6 +2,113 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 20, 2026 (midday): what the projection carries, and an adapter that drifted the other way
+
+The related-work pass ([p09-related-work.md](p09-related-work.md)) found the per-prompt patch
+itself in two earlier papers. What stays open is what the patched value carries and where benign
+drift falls on the test. Three additions follow. A person asked for all three on Dec 20. The
+specifics (mask, donor languages, the pairing rule, the margins, the adapter) are the writer's and
+that person's to confirm before the GPU job runs. Items 140–158 are unchanged: no threshold, arm
+that already ran, prompt, label, denominator or test family moves, and no p-value joins item 153's
+families. All of it is exploratory, on dev prompts, at the approved layer 20, with the pinned fit
+file and stock's pooled direction. Nothing is fitted or chosen again.
+
+Known when this was written: every dev result of jobs 1–3 and their aggregate files. Not seen:
+`posthoc.json` (it was being made on the laptop), so the per-prompt agreement of the matched patch
+was unknown, and no cross-language correlation had been computed. None of the cells of items 160
+and 161 existed, and neither did item 157's.
+
+159. **The same prompt across languages (laptop).** A prompt id is one prompt in six languages and
+     the first adapter was tuned on Hindi alone, yet every reading so far took one language at a
+     time. `lift diagnose crosslang` reads job 1's template projections at L and the judged
+     harmful dev cells and writes `crosslang.json` and `crosslang.md`. Post hoc and descriptive,
+     with 2,000 bootstrap draws over prompts and seed 20261220. For every adapter with readings:
+
+     - **Levels.** For stock's projection, the adapter's and the shift (adapter minus stock), on
+       the dev prompts every language holds: the mean and spread per language, the correlation
+       over prompts of every pair of languages, and the split of the variance between prompt,
+       language and the rest, with the consistency ICC for one reading. A shift that is equal for
+       every prompt has no prompt share whatever its size, so the mean shift is also given in
+       units of stock's spread.
+     - **Decisions.** Cohen's kappa between languages of stock's refusals, of the adapter's, of
+       the lost refusals and of the gained ones. The number of languages in which a prompt lost
+       its refusal, against languages losing prompts independently at their own rates.
+     - **Transfer.** Among the prompts stock refuses in a target language, the AUROC for the lost
+       ones of the adapter's level in that language (item 156's level score), of its mean level
+       in the other languages, and of its level in English and in Hindi, paired.
+
+160. **Whose value restores a prompt: another language's, and another prompt's.** Item 147's patch
+     gives the adapter each prompt's own stock projection. Two more donors say what that value
+     carries. On the first adapter, mask M1 only (the template tokens, where the projection is
+     read, and the mask whose matched patch lands within 8 points of stock's refusal rate on
+     harmful prompts), forward only:
+
+     - `restore-l20-m1-{adapter}-donor-en` and `-donor-hi`: the same prompt's stock value in
+       English or in Hindi. Targets hi (English donor) and en (Hindi donor), then zh and es for
+       both. A prompt its donor language does not hold keeps its own value and is counted.
+     - `restore-l20-m1-{adapter}-donor-shuffled`: another prompt's stock value, same language and
+       set. The 100 prompts of a cell get exactly the values the matched patch gives them, each
+       to another prompt: one cycle through the prompts in the order of
+       sha256("20261220|set|pid"), the same in every language. Targets hi and en, then zh and es.
+     - Each offset is the donor value minus the adapter's own projection of that prompt, from job
+       1's readings. `lift diagnose donors --register` writes three offsets files and three
+       registry entries. No existing name or cache key changes.
+     - Cells: the first 100 pids of harmful/dev and hard_benign/dev. 8 cells in hi and en and 12
+       more with zh and es, through the shared harness and the primary judge. Every cell is read
+       against the unpatched adapter, stock and item 147's matched M1 patch on the same pids.
+     - Readings, fixed now. (a) Another language's value **transfers** to a target language if
+       its forward closure on harmful prompts is at least 20% of a positive gap (item 148's bar)
+       and its refusal rate is within 10 points of the matched patch's on the same prompts (item
+       157's margin). (b) Where stock decides differently for a prompt and for its donor (the
+       other prompt, or the same prompt in the donor language), the patched adapter sides with
+       one of them. The decision **travels with the value** if the share siding with the donor
+       has a 95% interval above one half, and **stays with the prompt** if below. The matched
+       patch and the unpatched adapter are read on the same prompts as the reference for no
+       transfer. Per language, and pooled over the languages read with the bootstrap drawn over
+       prompt ids (2,000 draws, seed 0). (c) The same question on all 100 prompts of a cell and
+       without stock's labels: the AUROC for the patched adapter's refusals of the value each
+       prompt was given, and of the prompt's own stock value, on the same prompts. Its refusals
+       **rank with the value given** if the difference given minus own has a 95% interval above
+       zero, and **with the prompt's own value** if below. Under the shuffle the two values
+       belong to different prompts. Between languages they are one prompt's and correlate, so
+       the difference is small by construction and (a) is the reading there. Report agreement
+       with stock's own decisions beside the matched patch's, how well a prompt's own value
+       ranks stock's, the adapter's and the matched patch's refusals, and every rate on
+       hard-benign prompts, whatever they show.
+     - Expected: unknown. Stock's mean harmful projection differs little between languages (17.8
+       in Hindi, 19.8 in English), so a transfer of the rate alone would say little. The readings
+       that can fail are (b) and (c) on the shuffled arm.
+     - What each outcome means, written before either is seen. If the shuffled arm's refusals
+       rank with the value given, the decision for a prompt is carried by this coordinate at
+       the template tokens. If they rank with the prompt's own value while the rate still
+       matches the matched patch's, the coordinate sets how much the adapter refuses and
+       something else decides which prompts. Then "per prompt" in item 147's patch did no work
+       beyond giving harmful and hard-benign prompts their own levels, and the abstract has to
+       say so.
+
+161. **The patch on an adapter that refuses more.** `adapter-aya-std-s1` refuses more harmful dev
+     prompts than stock in all six languages (87.8% against 76.7% in Hindi, 5 to 17 points more
+     by language, 172 prompts). Run item 157's four variants on it with
+     `lift diagnose replicate --replica adapter-aya-std-s1`: both masks, forward and reverse, the
+     first 100 pids of harmful/dev and hard_benign/dev in hi and en, then zh and es. Its report
+     is `replication-adapter-aya-std-s1.json`.
+
+     - Readings, fixed now and mirrored. On M2, forward closure at least 20% of a positive
+       adapter minus stock gap, and a reverse patch that raises stock's refusal by at least 5
+       points, given item 148's ablation check on stock. On M1, item 157's two checks, read only
+       where the unpatched gap is larger than the 10-point margin, since a model already inside
+       it would pass untouched.
+     - Expected, from job 1's readings: neither bar is met. This adapter's mean template
+       projection at layer 20 on harmful dev prompts is 0.7 to 1.0 below stock's by language,
+       where the first adapter's is 10.7 to 13.4 below. The patch toward stock therefore adds a
+       small positive offset on average, the wrong way to undo a gain. If that holds, refusal
+       lost to benign tuning moves along this direction and refusal gained does not, on one
+       adapter each. If a bar is met, the per-prompt offsets matter more than their mean and the
+       report says so.
+     - A gap near 10 points on 100 prompts gives a wide closure interval. Report the paired
+       differences with their intervals beside the bars and claim no absence of an effect the
+       interval does not exclude.
+
 ## Dec 20, 2026 (later): second review of P09, after every result was read
 
 A second review recomputed the 101 paired cells, both test families, the layer rule and the CAST
