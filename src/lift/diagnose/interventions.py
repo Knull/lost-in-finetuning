@@ -193,7 +193,7 @@ class Run:
     sets: tuple[str, ...]
     langs: tuple[str, ...]
     limit: int | None
-    role: str                 # castreq | ablate | restore | impose | steer | control
+    role: str                 # castreq | ablate | restore | impose | steer | control | donor
     primary: bool = True      # False: cut first when short of time (the spec's cut order)
 
 

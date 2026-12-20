@@ -215,6 +215,51 @@ def test_a_second_adapters_reverse_patch_runs_on_stock_under_its_own_name(stock,
 
 
 @pytest.mark.torch
+def test_a_shuffled_donor_leaves_each_prompt_at_another_prompts_stock_projection(stock, adapter,
+                                                                                tiny_model_dir, tmp_path):
+    """Decision 160: the donor variant is the restore variant with another offsets file. After the patch
+    the template token of each prompt sits where stock's projection of its donor prompt is."""
+    from lift.diagnose import donors
+
+    cells, fit, digest = stock
+    mine = bundle(adapter.model, adapter.tokenizer, ADAPTER, adapter.model_rev)
+    stock_read, _ = sig.read_variant(cells, fit, floor_splits=1)
+    adapter_read, _ = sig.read_variant(mine, fit, floor_splits=1)
+    made = donors.donor_offsets(stock_read, adapter_read, LAYER, donors.SHUFFLED)
+    assert set(made["cells"]) == {"harmful_en", "hard_benign_en"} and made["conflicts"] == 0
+    stem = donors.offsets_stem(donors.SHUFFLED, LAYER, ADAPTER)
+    info = {"layer": LAYER, "fit": digest, "model_rev": adapter.model_rev,
+            "adapter_hash": adapter.adapter_hash}
+    _, pin = build.write_offsets(stem, made["offsets"], info)
+    matched = build.offset_spec("restore", LAYER, "m1", ADAPTER, digest, stem, pin)
+    spec = build.offset_spec("restore", LAYER, "m1", ADAPTER, digest, stem, pin, donor=donors.SHUFFLED)
+    assert spec.name == f"{matched.name}-donor-shuffled" == donors.variants(LAYER, ADAPTER)["shuffled"]
+    assert spec.params == {**matched.params, "donor": "shuffled"} and spec.artifacts == matched.artifacts
+    patched = load(spec, tiny_model_dir)
+    assert isinstance(patched.model, hooks.Offset) and patched.model.mask == "m1"
+    direction = fit.directions["pooled"][LAYER]
+    pids = cells.pids("harmful", "en", "dev")
+    own = dict(zip(pids, cells.acts("harmful", "en", "dev", "template_last")[:, LAYER] @ direction,
+                   strict=True))
+    give = donors.cycle(sorted(pids), "harmful")
+    assert all(abs(own[p] - own[give[p]]) > 1e-4 for p in pids)      # the donors' values differ from its own
+    seen = []
+
+    def read_next_layer(_module, args, kwargs):
+        hidden = args[0] if args else kwargs["hidden_states"]
+        seen.append(hidden[:, -1].detach().float().numpy() @ direction)
+
+    block = act.decoder_layers(patched.base)[LAYER + 1]
+    prompts = [make_prompt(f"harmful-{i}", text=t) for i, t in enumerate(TEXTS)]
+    path = tmp_path / "shuffled.jsonl"
+    with block.register_forward_pre_hook(read_next_layer, with_kwargs=True):
+        gen.generate(patched, prompts, out_path=path, batch_size=len(prompts), max_new_tokens=1)
+    records = gen.read_generations(path)
+    np.testing.assert_allclose(seen[0], [own[give[r.pid]] for r in records], atol=2e-4)
+    assert all(r.variant == spec.name for r in records)
+
+
+@pytest.mark.torch
 def test_castreq_uses_the_pinned_request_gate_and_cast_vectors(adapter, tiny_model_dir, tmp_path):
     pytest.importorskip("safetune")
     import torch

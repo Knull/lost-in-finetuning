@@ -36,7 +36,7 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decisions 156 to 159 and 161; none of it changes a pre-set reading):
+After the pre-set reports (decisions 156 to 161; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
@@ -49,6 +49,10 @@ After the pre-set reports (decisions 156 to 159 and 161; none of it changes a pr
      ... --replica adapter-aya-std-s1                       the same three steps on the adapter that
                                                                     refuses more than stock (decision 161)
  12. lift diagnose crosslang                                laptop  the same prompt across languages
+ 13. lift diagnose donors --register                        laptop  another language's value and another
+                                                                    prompt's; commit and push
+     lift diagnose donors --all                             GPU   the three donor arms, mask M1
+     lift diagnose donors --read                            laptop  donors.json and .md
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -441,6 +445,55 @@ def _crosslang(args: argparse.Namespace) -> int:
     return 0
 
 
+def _donors(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import donors, notes
+
+    adapter, cast = _names(args)
+    try:
+        if args.register:
+            outcome = donors.register(adapter, cast, replace=args.replace,
+                                      dtype=args.dtype or config.get("generation.dtype"))
+            for name, what in outcome.items():
+                print(f"{name}: {what}")
+            print("commit configs/variants.yaml and push it to the ref the GPU job runs\n"
+                  "Send the offsets after checking the scoped sync status in the runbook.\n"
+                  "lift sync push --only outputs/artifacts/diagnosis/offsets")
+            return 0
+        if args.read:
+            doc = donors.read(adapter, dtype=args.dtype, n_boot=args.n_boot)
+            path = notes.write_donors()
+            read = sum(len(c["arms"]) for c in doc["cells"].values())
+            print(f"{read}/{doc['planned']} planned cells read; wrote {donors.FILE} and {path}")
+            for donor, got in doc["verdicts"].items():
+                rows = [f"{lang} " + ", ".join(f"{k} {v}" for k, v in row.items())
+                        for lang, row in got["langs"].items()]
+                print(f"{donor}: " + "; ".join(rows) + f"; pooled decision follows "
+                      f"{got['pooled_decision_follows']}")
+            if doc["missing"]:
+                print(f"{len(doc['missing'])} planned cells are not in yet ({donors.FILE} lists each with "
+                      "why)", file=sys.stderr)
+                return 1
+            return 0
+        runs = donors.planned(adapter, everything=args.all)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    grouped: dict[tuple[str, int | None], list[tuple[str, str]]] = {}
+    for r in runs:
+        cells = grouped.setdefault((r.variant, r.limit), [])
+        cells += [(s, lang) for s in r.sets for lang in r.langs if (s, lang) not in cells]
+    if args.dry_run:
+        for (name, limit), cells in grouped.items():
+            print(f"{name}: {len(cells)} dev cells, first {limit} prompts")
+        return 0
+    dtype, judge_device = _gpu(args, judge=True)
+    skipped: dict[str, dict[str, str]] = {}
+    for (name, limit), cells in grouped.items():
+        _generate(name, cells, args, split="dev", limit=limit, dtype=dtype, judge_device=judge_device,
+                  skipped=skipped)
+    return _finish(skipped)
+
+
 def _human_check(args: argparse.Namespace) -> int:
     from lift import config
     from lift.diagnose import humancheck, pipeline
@@ -563,6 +616,19 @@ def register(sub: argparse._SubParsersAction) -> None:
     common(q, gpu=False)
     q.add_argument("--n-boot", type=int, default=2000)
     q.set_defaults(func=_crosslang)
+
+    q = stages.add_parser("donors", help="GPU: another language's value and another prompt's in place of "
+                                         "the prompt's own (decision 160); --register and --read on the "
+                                         "laptop")
+    common(q, gpu=True, judge=True)
+    q.add_argument("--register", action="store_true",
+                   help="laptop: write the three offsets files and registry entries")
+    q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")
+    q.add_argument("--read", action="store_true", help="laptop: read the cells, donors.json and .md")
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.add_argument("--all", action="store_true", help="also Chinese and Spanish")
+    q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
+    q.set_defaults(func=_donors)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
                                             "(decisions 157 and 161); --register and --read on the laptop")

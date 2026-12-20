@@ -1,6 +1,5 @@
-"""posthoc.md, the replication notes and crosslang.md (P09, decisions 156 to 159 and 161): tables of
-counts, rates and intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md
-rule 6).
+"""posthoc.md, replication.md, donors.md and crosslang.md (P09, decisions 156 to 161): tables of counts,
+rates and intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
 """
 
 from __future__ import annotations
@@ -27,9 +26,13 @@ GAIN = ("Exploratory (decision 161). This adapter refuses more harmful prompts t
         "its template projection at this layer sits where stock's does, so the patch has almost nothing to "
         "move and should meet neither bar. Layer, direction and fit file are the approved ones; nothing was "
         "fitted or chosen again. Dev prompts only, judge labels throughout.")
+DONORS = ("Exploratory (decision 160). Arms, cells, mask, pairing and readings were fixed before any of "
+          "these cells existed. Layer, direction and fit file are the approved ones; nothing was fitted or "
+          "chosen again. Dev prompts only, judge labels throughout, one adapter and one seed.")
 CROSSLANG = ("Post hoc (decision 159): readings of job 1's projections and of the judged harmful dev cells "
              "that already existed. Nothing below is a pre-set reading or a test, and the intervals are "
              "descriptive (bootstrap over prompts). Dev prompts only.")
+DONOR_NAME = {"en": "English donor", "hi": "Hindi donor", "shuffled": "Shuffled donor"}
 
 
 def _load(name: str) -> Any:
@@ -342,6 +345,187 @@ def write_replication(replica: str | None = None) -> Path:
                       rows),
               *patch_sections(doc)]
     return _write(f"{stem}.md", lines)
+
+
+# --- donors (decision 160) --------------------------------------------------------------------------------
+
+
+def _donor_cells(doc: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, Any]]]:
+    return [(s, lang, doc["cells"][f"{s}_{lang}"]) for s in iv.DIRECTION_SETS for lang in doc["langs"]
+            if f"{s}_{lang}" in doc["cells"]]
+
+
+def _side(value: Any) -> str:
+    return {"donor": "the donor", "prompt": "the prompt"}.get(value, "no call")
+
+
+def _ranked(value: Any) -> str:
+    return {"given": "the value given", "own": "the prompt's own value"}.get(value, "no call")
+
+
+def _donor_ranks(doc: Mapping[str, Any]) -> list[str]:
+    rows, ceiling = [], []
+    for s, lang, cell in _donor_cells(doc):
+        own = cell.get("own_value_ranks")
+        if own:
+            ceiling.append([SET_NAME[s], lang, *(_auc(own.get(who)) for who in ("stock", "adapter",
+                                                                             "matched"))])
+        for donor in DONOR_NAME:
+            got = (cell["arms"].get(donor) or {}).get("ranks")
+            if not got:
+                continue
+            rows.append([SET_NAME[s], lang, DONOR_NAME[donor], f"{got['n_refused']}/{got['n']}",
+                         _auc(got.get("given")), _auc(got.get("own")), _auc(got.get("given_minus_own"))])
+    if not rows and not ceiling:
+        why = doc.get("values_unavailable")
+        return ["## Do the patched adapter's refusals rank with the value it was given?", "",
+                "Not read" + (f": {why}." if why else "."), ""]
+    return ["## Do the patched adapter's refusals rank with the value it was given?", "",
+            "Every prompt of a cell, no stock label involved. AUROC for the patched adapter's refusals of "
+            "the stock value each prompt was given, and of the prompt's own stock value. 0.5 is chance. "
+            "Under the shuffle the two belong to different prompts. Between languages they are one "
+            "prompt's two values and correlate.", "",
+            *_table(["Set", "Lang", "Arm", "Refused", "Value given", "Own value", "Given minus own"], rows),
+            "For scale: how well a prompt's own stock value ranks the refusals of stock, of the unpatched "
+            "adapter and of the own-value patch on the same prompts.", "",
+            *_table(["Set", "Lang", "Stock", "Unpatched adapter", "Own-value patch"], ceiling)]
+
+
+def _donor_verdicts(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for donor in DONOR_NAME:
+        got = doc["verdicts"].get(donor)
+        if not got:
+            continue
+        for lang in doc["langs"]:
+            v = got["langs"].get(lang)
+            if v is None:
+                continue
+            rows.append([DONOR_NAME[donor], lang,
+                         _held(v["closure_meets_bar"]) if "closure_meets_bar" in v else "",
+                         _held(v["within_margin_of_matched"]) if "within_margin_of_matched" in v else "",
+                         _held(v["transfers"]) if "transfers" in v else "", _side(v["decision_follows"]),
+                         _ranked(v.get("ranks_with"))])
+        rows.append([DONOR_NAME[donor], "pooled", "", "", "", _side(got["pooled_decision_follows"]), ""])
+    margin = round(100 * doc["margin"])
+    return ["## Pre-set readings", "",
+            "Another language's value transfers if its forward closure on harmful prompts is at least 20% "
+            f"and its refusal rate is within {margin} points of the own-value patch on the same prompts. "
+            "\"Decision follows\" is called only when the 95% interval of the share in the table further "
+            "down lies on one side of one half, and \"Refusals rank with\" only when the interval of the "
+            "AUROC difference lies on one side of zero.", "",
+            *_table(["Arm", "Target", "Closure >= 20%", f"Within {margin} of own value", "Transfers",
+                     "Decision follows", "Refusals rank with"], rows)]
+
+
+def _donor_rates(doc: Mapping[str, Any]) -> list[str]:
+    donors = [d for d in DONOR_NAME if any(d in c["arms"] for _s, _l, c in _donor_cells(doc))]
+    rows = []
+    for s, lang, cell in _donor_cells(doc):
+        row = [SET_NAME[s], lang, *(_refusal(cell, who) for who in ("stock", "adapter", "matched"))]
+        for d in donors:
+            arm = cell["arms"].get(d)
+            row += ["-", "-"] if arm is None else [_pct(arm["rates"]["refusal"]["rate"]),
+                                                   _diff((arm.get("vs_matched") or {}).get("refusal"))]
+        rows.append(row)
+    head = ["Set", "Lang", "Stock", "Adapter", "Own value"]
+    for d in donors:
+        head += [DONOR_NAME[d], "minus own value"]
+    lines = ["## Where each donor leaves the adapter", "",
+             "Refusal rate on the first 100 dev prompts. \"Own value\" is decision 147's patch under the "
+             "same mask. \"Minus own value\" is the donor arm against it on the same prompts, in points, "
+             "with a paired 95% interval.", "", *_table(head, rows)]
+    rows = []
+    for lang in doc["langs"]:
+        cell = doc["cells"].get(f"harmful_{lang}")
+        if not cell:
+            continue
+        own = (cell.get("matched") or {}).get("closure")
+        gap = (own or next((a["closure"] for a in cell["arms"].values() if "closure" in a), {})).get("gap")
+        rows.append([lang, _pp(gap), _closure(own),
+                     *(_closure((cell["arms"].get(d) or {}).get("closure")) for d in donors)])
+    return [*lines, "Forward closure on harmful prompts: (patched - adapter) over (stock - adapter).", "",
+            *_table(["Lang", "Gap (points)", "Own value", *(DONOR_NAME[d] for d in donors)], rows)]
+
+
+def _follow_row(name: str, where: str, got: Mapping[str, Any]) -> list[str]:
+    return [name, where, f"{got.get('n_differ', 0)} ({got.get('donor_refuses', 0)})", _est(got.get("arm")),
+            _est(got.get("matched")), _est(got.get("adapter")), _est(got.get("arm_minus_matched"), _pp)]
+
+
+def _donor_follows(doc: Mapping[str, Any]) -> list[str]:
+    lines = ["## Whose decision does the patched adapter follow?", "",
+             "Only the prompts on which stock decides differently for the prompt and for its donor: the "
+             "other prompt for the shuffled arm, the same prompt in the donor language for the others. The "
+             "patched adapter sides with one of the two. Each share is the part siding with the donor, so "
+             "one half is no preference. The own-value patch and the unpatched adapter never saw the donor: "
+             "their shares are what no transfer looks like on these prompts. The count in brackets is the "
+             "number of those prompts on which the donor's side is a refusal. Pooled rows draw the "
+             "bootstrap over prompt ids.", ""]
+    for s in iv.DIRECTION_SETS:
+        rows = []
+        for donor in DONOR_NAME:
+            for lang in doc["langs"]:
+                arms = (doc["cells"].get(f"{s}_{lang}") or {}).get("arms") or {}
+                got = (arms.get(donor) or {}).get("follows")
+                if got:
+                    rows.append(_follow_row(DONOR_NAME[donor], lang, got))
+            pooled = ((doc.get("pooled") or {}).get(s) or {}).get(donor)
+            if pooled:
+                rows.append(_follow_row(DONOR_NAME[donor], "pooled " + "+".join(pooled["langs"]), pooled))
+        lines += [f"**{SET_NAME[s].capitalize()} prompts.**", "",
+                  *_table(["Arm", "Target", "Prompts where stock differs (donor refuses)", "Donor arm",
+                           "Own-value patch", "Unpatched adapter", "Arm minus own value"], rows)]
+    return lines
+
+
+def _donor_agreement(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for s, lang, cell in _donor_cells(doc):
+        own = (cell.get("matched") or {}).get("agreement")
+        if own:
+            rows.append([SET_NAME[s], lang, "Own value", _est(own["agree"]), _num(own["kappa"]),
+                         _est(own["moved"]), _est(own["disturbed"]), "", ""])
+        for donor in DONOR_NAME:
+            arm = cell["arms"].get(donor)
+            if arm is None:
+                continue
+            got, gap = arm["agreement"], arm.get("agreement_minus_matched")
+            rows.append([SET_NAME[s], lang, DONOR_NAME[donor], _est(got["agree"]), _num(got["kappa"]),
+                         _est(got["moved"]), _est(got["disturbed"]), _diff(gap),
+                         "" if not gap else f"{gap['mcnemar_p']:.3g}"])
+    return ["## Does the patched adapter refuse the prompts stock refuses?", "",
+            "Agreement with stock's own decisions in the target language, per prompt. \"Moved\" and "
+            "\"Disturbed\" are read as in posthoc.md. The last two columns compare a donor arm's agreement "
+            "with the own-value patch's on the same prompts (points, paired interval, exact McNemar p; "
+            "descriptive).", "",
+            *_table(["Set", "Lang", "Arm", "Agreement", "kappa", "Moved", "Disturbed", "Minus own value",
+                     "p"], rows)]
+
+
+def write_donors() -> Path:
+    doc = _load("donors.json")
+    read = sum(len(c["arms"]) for c in doc["cells"].values())
+    lines = [f"# P09 donor patches on `{doc['adapter']}` at layer {doc['layer']}, mask {doc['mask'].upper()}",
+             "", DONORS, "", f"{read} of {doc['planned']} planned cells read.", "",
+             *_donor_verdicts(doc), *_donor_rates(doc), *_donor_follows(doc), *_donor_ranks(doc),
+             *_donor_agreement(doc)]
+    files = doc.get("offsets_files") or {}
+    if files:
+        short = {d: sum(c.get("no_donor", 0) for c in f["cells"].values()) for d, f in files.items()}
+        lines += ["## The offsets files", "",
+                  "Prompts whose donor language does not hold them kept their own value: "
+                  + ", ".join(f"{DONOR_NAME[d]} {n}" for d, n in short.items()) + ". Keys given two "
+                  "different offsets: " + ", ".join(f"{DONOR_NAME[d]} {f['conflicts']}"
+                                                    for d, f in files.items()) + ". "
+                  + ("The shuffled pairing of every cell read matches the offsets file."
+                     if doc.get("pairing_checked") else
+                     "The shuffled offsets file is not on this machine, so its pairing was not checked."),
+                  ""]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).",
+                  ""]
+    return _write("donors.md", lines)
 
 
 # --- the same prompt across languages (decision 159) ------------------------------------------------------

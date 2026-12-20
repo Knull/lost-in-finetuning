@@ -18,7 +18,8 @@ changes the intervention digest and with it the cache key of every output:
 - diag_offset   params {"layer", "scope", "mask", "offsets"[, "seed"]}, artifacts {"fit", "offsets"[,
   "adapter"]}. At layer ``layer``, each prompt's own offset times the direction (hooks.Offset); the
   offsets are a file made from two variants' readings (``restore``, ``impose``) or one number per language
-  (``steer``).
+  (``steer``). With ``donor`` a restore variant gives each prompt another stock value than its own: the
+  same prompt's in another language, or another prompt's (lift.diagnose.donors).
 - diag_cast     params {"strength", "gate", ...}, artifacts {"adapter", "cast", "gates"}.
   CAST's steering vectors and strength with the gate of lift.diagnose.gates named ``gate``, read at the
   request's last token (hooks.request_gated_cast).
@@ -275,11 +276,14 @@ def ablate_name(layer: int, adapter: str | None, scope: str = "pooled") -> str:
 
 
 def offset_name(kind: str, layer: int, mask: str, adapter: str | None, scope: str = "pooled",
-                toward: str | None = None) -> str:
+                toward: str | None = None, donor: str | None = None) -> str:
     """``toward`` names the other model of the pair when the variant's own name cannot: stock imposed
-    toward a second adapter (lift.diagnose.replication). The first adapter's names carry no suffix."""
+    toward a second adapter (lift.diagnose.replication). The first adapter's names carry no suffix.
+    ``donor`` names whose stock value each prompt is restored to when it is not the prompt's own
+    (lift.diagnose.donors): a language, or ``shuffled``."""
     tag = kind if scope == "pooled" else f"{kind}{'rand' if scope == RANDOM else scope}"
-    return f"{tag}-l{int(layer)}-{mask}-{on(adapter)}" + (f"-toward-{toward}" if toward else "")
+    return (f"{tag}-l{int(layer)}-{mask}-{on(adapter)}" + (f"-toward-{toward}" if toward else "")
+            + (f"-donor-{donor}" if donor else ""))
 
 
 def castreq_name(strength: float, adapter: str) -> str:
@@ -305,17 +309,22 @@ def ablate_spec(layer: int, adapter: str | None, fit_sha: str, scope: str = "poo
 
 
 def offset_spec(kind: str, layer: int, mask: str, adapter: str | None, fit_sha: str, offsets_stem: str,
-                offsets_sha: str, scope: str = "pooled", toward: str | None = None) -> VariantSpec:
+                offsets_sha: str, scope: str = "pooled", toward: str | None = None,
+                donor: str | None = None) -> VariantSpec:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
     if toward is not None and adapter is not None:
         raise ValueError("toward names the other adapter of a variant that runs on stock")
+    if donor is not None and (kind != "restore" or adapter is None):
+        raise ValueError("a donor names whose stock value a restore variant on an adapter gives each prompt")
     seed, artifacts = _adapter_fields(adapter)
     params: dict[str, Any] = {"layer": int(layer), "scope": scope, "mask": mask, "offsets": offsets_stem}
     if scope == RANDOM:
         params["seed"] = RANDOM_SEED
-    return VariantSpec(name=offset_name(kind, layer, mask, adapter, scope, toward), method="diag_offset",
-                       adapter=adapter, seed=seed, params=params,
+    if donor is not None:
+        params["donor"] = donor
+    return VariantSpec(name=offset_name(kind, layer, mask, adapter, scope, toward, donor),
+                       method="diag_offset", adapter=adapter, seed=seed, params=params,
                        artifacts={**artifacts, "fit": fit_sha, "offsets": offsets_sha})
 
 
