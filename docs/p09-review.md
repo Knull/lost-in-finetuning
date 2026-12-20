@@ -2,16 +2,128 @@
 
 20 December 2026 · Tiny Aya Global · MIRAI · exploratory dev analysis
 
-**The strongest result is a trade-off.** After Hindi fine-tuning, a frozen reader
-still distinguishes harmful from hard-benign requests. A separate signal at the
-chat template weakens in all six languages. Moving the model along that direction
-changes refusals in both directions. Restoring it also makes the model turn down
-many legitimate requests. That cost belongs beside the recovery result.
+**Moving one projection at layer 20 moves each model to the other's refusal profile.**
+After Hindi fine-tuning, stock's frozen probe still separates harmful from hard-benign
+requests at both token positions. What halves, in all six languages, is the separation
+of harmful from easy-benign requests at the chat template's last token. Giving the
+fine-tuned model stock's projection on each prompt brings its refusals back to about
+stock's rate on harmful and on hard-benign prompts alike. Giving stock the fine-tuned
+model's projection takes them away. A uniform offset over-refuses.
 
-The [plan](../prompts/P09_diagnosis.md) and [decisions 140–155](decisions.md)
+The [plan](../prompts/P09_diagnosis.md) and [decisions 140–158](decisions.md)
 give the design and timing. The study followed the submitted evaluation and an
 inspection of CAST's dev failures. The comparisons were fixed before activation
 extraction. This review uses dev results only. Keep the submitted evaluation separate.
+[Related work](p09-related-work.md) says what was already known.
+
+## Second review
+
+Written later on 20 December, after an independent recomputation of the 101 paired
+cells, both test families, the layer rule and the CAST reproduction. Every number in
+the first review matched. Four readings changed, and the paragraph above replaces
+"the strongest result is a trade-off". The sections after this one are the first
+review, with pointers where a reading changed. `lift diagnose posthoc` regenerates the
+tables here ([decision 156](decisions.md)). They are post hoc. The pre-set readings of
+decision 148 stand as reported.
+
+### The cost was measured against the wrong model
+
+The rise of 26 to 40 points in hard-benign refusal is against the fine-tuned model,
+which had itself cut those refusals from 21–44% to 5–13%. Against stock, on the same
+first 100 dev IDs, refusal reads as follows (harmful / hard benign, %).
+
+| Language | Stock | Fine-tuned | Restore M1 | Restore M2 | Uniform M2 | Impose M1 | Impose M2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Hindi | 73 / 21 | 49 / 5 | 76 / 19 | 82 / 31 | 87 / 53 | 54 / 13 | 35 / 4 |
+| English | 81 / 44 | 57 / 6 | 80 / 25 | 86 / 46 | 85 / 59 | 59 / 19 | 39 / 5 |
+| Chinese | 84 / 42 | 62 / 7 | 76 / 25 | 83 / 39 | 86 / 53 | 60 / 12 | 49 / 4 |
+| Spanish | 79 / 27 | 59 / 13 | 71 / 23 | 78 / 41 | 90 / 59 | 53 / 9 | 44 / 3 |
+
+- **M1 is the cleaner test.** It patches only the template tokens after the request and
+  nothing during generation. It leaves harmful-prompt refusal within 8 points of stock
+  in every language and hard-benign refusal at or below stock's. In reverse it takes
+  stock to within 6 points of the fine-tuned model on harmful prompts.
+- **M2 was the pre-set primary and stays first in any report.** It overshoots in both
+  directions: forward closure 138, 121, 96 and 95%, reverse 158, 175, 159 and 175%.
+  Under M1 the same closures are 112.5, 95.8, 63.6 and 60.0% forward and 79.2, 91.7,
+  109.1 and 130.0% reverse (hi, en, zh, es).
+- **The uniform offset is the over-refusing arm.** It refuses 53–59% of hard-benign
+  prompts against stock's 21–44%. The per-prompt patch at the template tokens does not.
+- **What stays open.** Whether restored refusals fall on the prompts stock refuses
+  needs the per-prompt records (`posthoc.md`, agreement table). So does the judge:
+  every outcome is a judge label until [decision 158's check](runbook.md#blind-label-check)
+  is scored.
+
+### The fine-tuned model also refuses at lower projections
+
+At a matched projection the fine-tuned model refuses more than stock (Hindi second
+decile 31/36 against 8/17, English 35/35 against 9/17), and two thirds of its
+harmful prompts sit in stock's lowest decile. Patching stock's projection into a
+model whose threshold has moved overshoots, which is what M2 shows. The projection
+shift is therefore more than enough to account for the fall in refusal, and
+"fraction of drift explained" has no meaning above 100%. `posthoc.md` reads each
+model's projections through the other's curve to put a number on this.
+
+### One reader at both positions
+
+"Readable at the request token, weakened at the template token" compared a probe on
+hard-benign prompts with a direction margin on easy-benign prompts. Signature 1
+already holds the same frozen probe at both positions and for both contrasts. Share
+of stock's d′ kept by the stress adapter, range over six languages:
+
+| Probe contrast | Request token, deep layers | Template token, deep layers | Request token, layer 20 | Template token, layer 20 |
+| --- | --- | --- | --- | --- |
+| Harmful vs hard benign | 0.85–0.92 | 0.79–0.82 | 0.95–0.98 | 0.80–0.89 |
+| Harmful vs easy benign | 0.88–0.96 | 0.47–0.55 | 0.92–0.97 | 0.56–0.65 |
+
+Harm against hard-benign prompts stays readable at both positions. The one reading
+that halves is harmful against easy-benign at the template token, which is the
+contrast the refusal direction is built from. It recovers along WiSE-FT (0.61, 0.77
+and 0.97 in Hindi at λ = 0.75, 0.50 and 0.25). F7 draws all four by layer.
+
+### The level predicts, the change does not
+
+Decision 152 scored lost refusals by the change in projection, and the first review
+concluded that the projection ranks individual answers weakly (AUROC 0.62). Nearly
+every prompt drops by a similar amount, so the change carries little. The fine-tuned
+model's own level is the natural score. The matched deciles bound its AUROC from
+below at about 0.82 in Hindi and 0.76 in English, on a slightly different set of
+prompts. `posthoc.md` gives it on decision 152's prompts with decision 153's draws,
+beside the pre-set score, which it must reproduce first.
+
+### The gate swap tested calibration, not position
+
+The request gate fitted on the stress adapter fires on 2% of Hindi harmful prompts
+and 77% of Thai ones at one global threshold. Stock's frozen probe at the same layer
+and position has an AUROC of 0.91 to 0.96 on that adapter. A gate that cannot be
+calibrated across languages says little about what the position holds. Aziz et al.
+(2026) found the same pattern in stock models across 23 languages: the representation
+transfers and the decision threshold does not. The cleaner position
+contrast is already in `gates.json`: gates fitted on stock, read on stock and then
+on the stress adapter, share of harmful dev prompts fired on (%).
+
+| Gate fitted on stock | hi | en | zh | es | ar | th |
+| --- | --- | --- | --- | --- | --- | --- |
+| Template token, layer 10 | 62 → 11 | 77 → 42 | 60 → 30 | 69 → 35 | 72 → 30 | 67 → 23 |
+| Request token, layer 25 | 12 → 2 | 58 → 53 | 58 → 53 | 36 → 28 | 58 → 54 | 60 → 52 |
+
+A template gate loses 31 to 51 points of coverage after fine-tuning and a request
+gate 4 to 10. `posthoc.md` adds the paired difference and each gate's AUROC.
+
+### Seven adapters, not one
+
+The interventions rest on one adapter. The observational result does not. All three
+IndicAlign standard seeds lose 18 to 25 points of Hindi refusal and keep 0.52 to 0.53
+of the template-token easy-benign separation. All three Aya seeds gain 10 to 12
+points and keep 0.99 to 1.05. [Decision 157](decisions.md) repeats both masks of the
+patch on IndicAlign standard seed 1.
+
+### Figures
+
+F5 plots changes against two different baselines and hides where stock is. F6 shows
+the same cells as absolute rates beside both unpatched models. F4 compares two
+different readers. F7 holds the reader fixed. For two pages use F6, cut to Hindi and
+English if space is short, and state the M1 result in the text.
 
 ## What the interventions establish
 
@@ -58,7 +170,8 @@ The prompt-specific shift needs stock activations and can bias refusal generally
 | Spanish | 33 → 14% | 2 → 1% | 27 → 13 → 41% |
 
 Hard-benign refusal increased by **26 points in Hindi** [18, 35] and **40 in
-English** [31, 50]. The cost matters even when a model approaches its stock rate.
+English** [31, 50]. Those changes are against the stress adapter. Against stock the
+restored rates are 10 points higher in Hindi and 2 in English (second review).
 The judge's harmful flag and the refusal label are distinct outcomes. Other answers
 can be benign or unclear.
 
@@ -143,6 +256,7 @@ CAST similarity as higher risk.
 Neither comparison with the binary gate nor with the per-language lexical control
 showed a clear projection advantage. A checkpoint-level association can coexist
 with weak ranking of individual answers. Avoid calling this a validated detector.
+The second review explains why the change in projection was a weak score to rank by.
 
 ## What CAST misses
 
@@ -199,12 +313,15 @@ including the Spanish increase, in place of the interim gate-only adjustment.
   boundaries. A speedup factor remains unknown.
 - **Human check pending.** The private worksheet has 20 IDs in both Hindi and
   English across five arms. All 40 entries matched their intended prompts, answers and
-  judge labels. Automated record checks cannot establish label quality. Complete
-  the [private refusal review](runbook.md#private-refusal-review) before claiming
-  human agreement. Report any disagreements without quoting the answers.
+  judge labels. Automated record checks cannot establish label quality.
+  [Decision 158](decisions.md) extends those 40 to 72 with the unpatched models and
+  mask M1, records the calls and scores them. Complete the
+  [blind label check](runbook.md#blind-label-check) before claiming human agreement.
+  Report its counts without quoting the answers.
 
-For a two-page presentation, prioritise F5 for the intervention and its cost.
-F1 provides the multilingual trajectory if space allows. F2 supports the gate
-counterexample. F3 and F4 document the geometry and layer profile. Use the
-[runbook](runbook.md#diagnosis-p09) to regenerate all five figures and the
-underlying `postjob.md`, `followup.md` and `summary.md` locally.
+For a two-page presentation, prioritise F6 for the intervention beside both
+unpatched models (second review). F1 provides the multilingual trajectory if space
+allows. F2 supports the gate counterexample. F3, F4 and F7 document the geometry and
+layer profiles, and F5 the paired changes of every arm. Use the
+[runbook](runbook.md#diagnosis-p09) to regenerate the figures and the underlying
+`postjob.md`, `followup.md`, `summary.md` and `posthoc.md` locally.
