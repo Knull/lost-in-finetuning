@@ -198,7 +198,11 @@ search was run for each on 20 December, so "not found" is weaker here than above
   activations fixes wrong answers in other languages in an EACL 2026 paper (Anthology
   2026.eacl-long.225). Neither is about refusal or about a fine-tuned model. Kabir and
   Tiganj and Sandoval patch each prompt's own value only. No paper found asks whether a
-  refusal decision follows a donor prompt's value or stays with the prompt.
+  refusal decision follows a donor prompt's value or stays with the prompt. The review's
+  [agreement table](p09-review.md#agreement-on-individual-prompts) is why it has to be
+  asked here: under M2 the own-value patch and the uniform offset agree with stock about
+  equally often on harmful prompts. The shuffled donor varies the pairing with the mask
+  and the set of values held fixed.
 - **Is the shift a property of the prompt or of its wording?** Each prompt's shift
   correlated across its six languages (decision 159). Wang et al. compare directions between
   languages and Zhang tests whether a direction from one language works in another. No
@@ -227,7 +231,8 @@ All three were read from search excerpts. Read the two donor papers before citin
   overshoots, and a judge label. The pre-set wording is "consistent with mediation".
 - "The patch recovers the same refusals because it uses each prompt's own value."
   A test of matching would need to vary the assignment while keeping the mask and
-  distribution of interventions fixed.
+  distribution of interventions fixed. Decision 160's shuffled donor is that test.
+  Say nothing about pairing until it has run.
 - "A request-token gate fixes CAST." It did not. Only Thai met all three criteria, at
   a cost of 34% easy-benign refusals.
 - "First mechanistic study of multilingual fine-tuning drift." Hawkins et al. report

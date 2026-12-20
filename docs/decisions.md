@@ -18,6 +18,14 @@ Known when this was written: every dev result of jobs 1–3 and their aggregate 
 was unknown, and no cross-language correlation had been computed. None of the cells of items 160
 and 161 existed, and neither did item 157's.
 
+Seen after this entry was written and before it was pushed: the entry was committed at 12:24 on
+Dec 20. At 12:33 the branch received the post-hoc agreement table
+([p09-review.md](p09-review.md#agreement-on-individual-prompts)), and the writer read it before
+pushing. Nothing in items 159–161 changed afterwards. The table shows the matched patch and uniform
+steering agreeing with stock about equally often on harmful prompts under M2 (1 to 3 points apart
+in hi, en and es, 11 in zh). That makes "stays with the prompt" the likelier outcome of item 160's
+shuffled arm. It is recorded here so that neither outcome is read as a surprise.
+
 159. **The same prompt across languages (laptop).** A prompt id is one prompt in six languages and
      the first adapter was tuned on Hindi alone, yet every reading so far took one language at a
      time. `lift diagnose crosslang` reads job 1's template projections at L and the judged
