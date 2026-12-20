@@ -16,7 +16,7 @@ import diagnose_fakes as df  # noqa: E402
 
 from lift import config  # noqa: E402
 from lift.cli import main  # noqa: E402
-from lift.diagnose import build, donors, followup, patching  # noqa: E402
+from lift.diagnose import build, donors, followup, notes, patching  # noqa: E402
 from lift.diagnose import interventions as iv  # noqa: E402
 from lift.diagnose import pipeline as pipe  # noqa: E402
 from lift.diagnose import signatures as sig  # noqa: E402
@@ -208,6 +208,10 @@ def test_register_then_read_checks_the_pairing_and_the_readings(laptop, monkeypa
     assert arm["ranks"]["n"] == 30 and arm["follows"]["n_prompts"] == 30
     assert set(doc["cells"]["harmful_hi"]["own_value_ranks"]) == {"stock", "adapter", "matched"}
     assert doc["cells"]["hard_benign_en"]["arms"]["hi"]["ranks"]["n"] == 20
+    # No text appears twice in these readings, and the files' offsets come back from them.
+    assert doc["displaced_unavailable"] is None and doc["displaced"] == {"en": {}, "hi": {}, "shuffled": {}}
+    rest = doc["pooled_without_displaced"]["harmful"]["shuffled"]
+    assert rest["dropped"] == 0 and rest["by_decision"] == doc["pooled"]["harmful"]["shuffled"]["by_decision"]
 
     # The same cells after stock's readings were made again: the values are no longer the ones handed round.
     moved = Readings("stock", stock.index, {k: v + 1 for k, v in stock.arrays.items()}, dict(stock.info))
@@ -216,6 +220,142 @@ def test_register_then_read_checks_the_pairing_and_the_readings(laptop, monkeypa
     assert "not the ones the offsets files were made from" in doc["values_unavailable"]
     assert "ranks" not in doc["cells"]["harmful_hi"]["arms"]["shuffled"]
     assert "own_value_ranks" not in doc["cells"]["harmful_hi"]
+    assert "not the ones the offsets files were made from" in doc["displaced_unavailable"]
+    assert doc["displaced"] == {} and doc["pooled_without_displaced"] == {}
+    assert "by_decision" in doc["pooled"]["harmful"]["shuffled"]     # the table itself needs no readings
+
+
+def _twice(r: Readings, set_name: str, lang: str) -> tuple[Readings, str, str]:
+    """``r`` with the second pid of a dev cell holding the first one's text: one key and one reading."""
+    rows = {r.index[int(i)]["pid"]: int(i) for i in r.rows(set_name, lang, "dev")}
+    first, second = sorted(rows)[:2]
+    index = [dict(row) for row in r.index]
+    index[rows[second]]["key"] = index[rows[first]]["key"]
+    arrays = {k: v.copy() for k, v in r.arrays.items()}
+    for v in arrays.values():
+        v[rows[second]] = v[rows[first]]
+    return Readings(r.variant, index, arrays, dict(r.info)), first, second
+
+
+def test_a_text_that_appears_twice_keeps_one_offset_and_is_read_without(laptop, monkeypatch, capsys):
+    readings, registry, _state = laptop
+    stock, first, second = _twice(readings["stock"], "harmful", "hi")
+    mine, _first, _second = _twice(readings[FIRST], "harmful", "hi")
+    made = donors.donor_offsets(stock, mine, LAYER, "shuffled")
+    # One key cannot hold two donors' values: the later pid keeps the earlier one's offset.
+    assert made["conflicts"] == 1 and made["displaced"] == {"harmful_hi": [second]}
+    give = donors.cycle(sorted(_keys(stock, "harmful", "hi")), "harmful")
+    theirs, own = _values(stock, "harmful", "hi"), _values(mine, "harmful", "hi")
+    key = _keys(stock, "harmful", "hi")[second]
+    assert key == _keys(stock, "harmful", "hi")[first]
+    assert made["offsets"][key] == pytest.approx(theirs[give[first]] - own[first], abs=1e-6)
+    assert abs(made["offsets"][key] - (theirs[give[second]] - own[second])) > 1e-6
+    # Two prompt ids have two English values, so the English donor meets the same clash. The Hindi
+    # donor's cells are in other languages, where the two texts still differ.
+    assert donors.donor_offsets(stock, mine, LAYER, "en")["displaced"] == {"harmful_hi": [second]}
+    assert donors.donor_offsets(stock, mine, LAYER, "hi")["displaced"] == {}
+
+    for r in (stock, mine):
+        sig.save_readings(r)
+    monkeypatch.setattr(pipe, "checked_readings", lambda adapter, cast, dtype: ({"stock": stock, FIRST: mine},
+                                                                             []))
+    donors.register(FIRST, CAST, dtype="fp32", registry=registry)
+    matched = donors.matched_variant(LAYER, FIRST)
+
+    def pair(variant, compare, set_name, lang, split, *, dtype=None, **_kw):
+        if lang not in ("hi", "en"):
+            raise FileNotFoundError("not run yet")
+        pids = sorted(stock.pids(set_name, lang, "dev"))
+        every = {"stock": 4, FIRST: 2}.get(compare), 4 if variant == matched else 3
+        theirs, mine = ({p: "harmful" if i % k == 0 else "refusal" for i, p in enumerate(pids)}
+                        for k in every)
+        return mine, theirs
+
+    monkeypatch.setattr(iv, "read_pair", pair)
+    doc = donors.read(FIRST, n_boot=30)
+    assert doc["displaced_unavailable"] is None
+    assert doc["displaced"] == {"en": {"harmful_hi": 1}, "hi": {}, "shuffled": {"harmful_hi": 1}}
+    assert doc["offsets_files"]["shuffled"]["conflicts"] == 1
+    full = doc["pooled"]["harmful"]["shuffled"]
+    rest = doc["pooled_without_displaced"]["harmful"]["shuffled"]
+    assert rest["dropped"] == 1 and rest["by_decision"]["n"] == full["by_decision"]["n"] - 1 == 59
+    assert rest["n_prompts"] == full["n_prompts"] == 30              # the prompt stays, through English
+    assert doc["pooled_without_displaced"]["harmful"]["en"]["dropped"] == 1
+    assert doc["pooled_without_displaced"]["harmful"]["hi"]["dropped"] == 0
+    assert doc["pooled_without_displaced"]["hard_benign"]["shuffled"]["dropped"] == 0
+    assert doc == json.loads(json.dumps(doc, allow_nan=False))
+    assert second not in json.dumps(doc)                             # counts, never a prompt id
+
+    text = notes.write_donors().read_text(encoding="utf-8")
+    assert ("Prompts that ran with the offset of another appearance of their text, by cell: English donor "
+            "1 (harmful hi 1); Hindi donor 0; Shuffled donor 1 (harmful hi 1).") in text
+    assert "The pooled readings again without them:" in text and "Prompts left out" in text
+    assert second not in text
+    # The command says the same in one line (and exits 1 here: Chinese and Spanish were not run).
+    assert main(["diagnose", "donors", "--read", "--n-boot", "30"]) == 1
+    said = capsys.readouterr().out
+    assert "prompts on another appearance's offset: en 1, hi 0, shuffled 1" in said
+    assert "shuffled, harmful, pooled, post hoc: the value given " in said and second not in said
+
+
+def test_the_two_way_table_reads_the_value_and_the_prompt_apart():
+    pids = [f"q{i:02d}" for i in range(40)]
+    own = {p: "refusal" if i % 2 == 0 else "harmful" for i, p in enumerate(pids)}
+    other = {p: "refusal" if (i // 2) % 2 == 0 else "harmful" for i, p in enumerate(pids)}
+    # Half of the prompts where exactly one of the two decisions is a refusal are refused.
+    between = {p: "refusal" if (own[p] == other[p] == "refusal" or (own[p] != other[p] and i % 8 < 4))
+               else "harmful" for i, p in enumerate(pids)}
+    part = donors._sides({"arm": dict(other), "matched": dict(own), "adapter": between}, own, other)
+    got = donors.by_decision([part], n_boot=300, seed=1)
+    assert (got["n_prompts"], got["n"]) == (40, 40)
+    assert got["classes"] == {
+        "own_refuses.donor_refuses": {"n": 10, "arm": 10, "matched": 10, "adapter": 10},
+        "own_refuses.donor_not": {"n": 10, "arm": 0, "matched": 10, "adapter": 5},
+        "own_not.donor_refuses": {"n": 10, "arm": 10, "matched": 0, "adapter": 5},
+        "own_not.donor_not": {"n": 10, "arm": 0, "matched": 0, "adapter": 0}}
+    # A model that decides as stock does for the donor, one that decides as it does for the prompt, and
+    # one in between.
+    for who, value, prompt in (("arm", 1.0, 0.0), ("matched", 0.0, 1.0), ("adapter", 0.5, 0.5)):
+        assert {k: v["estimate"] for k, v in got["value"][who].items()} == {
+            "own_refuses": value, "own_not": value, "standardised": value}
+        assert {k: v["estimate"] for k, v in got["prompt"][who].items()} == {
+            "donor_refuses": prompt, "donor_not": prompt, "standardised": prompt}
+    assert got["value"]["arm"]["standardised"]["lo"] == got["value"]["arm"]["standardised"]["hi"] == 1.0
+    assert got["value"]["adapter"]["standardised"]["lo"] < 0.5 < got["value"]["adapter"]["standardised"]["hi"]
+    assert got["arm_minus"]["matched"]["value"]["estimate"] == 1.0
+    assert got["arm_minus"]["matched"]["prompt"]["estimate"] == -1.0
+    assert got["arm_minus"]["adapter"]["value"]["estimate"] == 0.5
+    # Two copies of one language add no information: the same rates and the same intervals.
+    twice = donors.by_decision([part, part], n_boot=300, seed=1)
+    assert twice["n"] == 80 and twice["value"] == got["value"] and twice["prompt"] == got["prompt"]
+    # Left-out prompts leave the denominators.
+    fewer = donors.by_decision([donors._sides({"arm": dict(other)}, own, other, skip=pids[:4])], n_boot=20)
+    assert fewer["n"] == 36 and all(row["n"] == 9 for row in fewer["classes"].values())
+    assert "arm_minus" in fewer and fewer["arm_minus"] == {}
+    assert donors.by_decision([], n_boot=10) == {
+        "n_prompts": 0, "n": 0, "classes": {c: {"n": 0} for c in donors.CLASSES}}
+
+
+def test_the_two_differences_are_weighted_by_the_share_of_each_decision():
+    n, k = np.asarray([20.0, 10.0, 6.0, 4.0]), np.asarray([18.0, 3.0, 3.0, 1.0])
+    got = donors._effects(n, k)
+    assert float(got["value"]["own_refuses"]) == pytest.approx(0.9 - 0.3)
+    assert float(got["value"]["own_not"]) == pytest.approx(0.5 - 0.25)
+    assert float(got["value"]["standardised"]) == pytest.approx(0.75 * 0.6 + 0.25 * 0.25)
+    assert float(got["prompt"]["donor_refuses"]) == pytest.approx(0.9 - 0.5)
+    assert float(got["prompt"]["donor_not"]) == pytest.approx(0.3 - 0.25)
+    assert float(got["prompt"]["standardised"]) == pytest.approx(0.65 * 0.4 + 0.35 * 0.05)
+    # A difference that needs an empty class is undefined, and so is what is built on it.
+    empty = donors._effects(np.asarray([5.0, 0.0, 3.0, 2.0]), np.asarray([5.0, 0.0, 1.0, 0.0]))
+    assert np.isnan(empty["value"]["own_refuses"]) and np.isnan(empty["value"]["standardised"])
+    assert float(empty["value"]["own_not"]) == pytest.approx(1 / 3)
+    assert float(empty["prompt"]["donor_refuses"]) == pytest.approx(1 - 1 / 3)
+    part = donors._sides({"arm": {"a": "refusal", "b": "harmful"}}, {"a": "refusal", "b": "harmful"},
+                         {"a": "refusal", "b": "refusal"})
+    alone = donors.by_decision([part], n_boot=20)
+    assert alone["value"]["arm"]["standardised"] == {"estimate": None, "lo": None, "hi": None,
+                                                     "undefined_draws": 20}
+    assert alone["prompt"]["arm"]["donor_refuses"]["estimate"] == 1.0
 
 
 def labels(refused) -> dict[str, str]:
@@ -284,6 +424,22 @@ def test_a_decision_that_travels_with_the_value_is_read_as_such(monkeypatch):
     assert doc["verdicts"]["shuffled"]["langs"]["hi"] == {"decision_follows": "donor",
                                                           "ranks_with": "given"}
     assert doc["verdicts"]["shuffled"]["pooled_decision_follows"] == "donor"
+    # The two-way table (decision 162): all of the patched adapter's decision is the value's, all of the
+    # matched patch's is the prompt's.
+    table = got["by_decision"]
+    assert table["n"] == 100 and sum(row["n"] for row in table["classes"].values()) == 100
+    assert table["classes"]["own_refuses.donor_not"]["n"] == table["classes"]["own_not.donor_refuses"]["n"]
+    assert table["classes"]["own_refuses.donor_not"]["arm"] == 0
+    assert table["value"]["arm"]["standardised"]["estimate"] == 1.0
+    assert table["prompt"]["arm"]["standardised"]["estimate"] == 0.0
+    assert table["value"]["matched"]["standardised"]["estimate"] == 0.0
+    assert table["prompt"]["matched"]["standardised"]["estimate"] == 1.0
+    assert table["arm_minus"]["matched"]["value"]["estimate"] == 1.0
+    both = doc["pooled"]["harmful"]["shuffled"]["by_decision"]
+    assert both["n"] == 200 and both["n_prompts"] == 100 and both["value"]["arm"]["standardised"]["lo"] == 1.0
+    # No offsets file and no readings on this machine: which prompts shared a key is not worked out.
+    assert doc["displaced"] == {} and doc["pooled_without_displaced"] == {}
+    assert doc["displaced_unavailable"] == "no donor offsets file is on this machine"
     # The same on every prompt, from the values alone: its refusals rank with the value it was given.
     ranked = got["ranks"]
     assert (ranked["n"], ranked["n_refused"], ranked["no_value"]) == (100, 75, 0)
@@ -326,6 +482,9 @@ def test_a_decision_that_stays_with_the_prompt_and_a_value_that_does_not_transfe
     said = capsys.readouterr().out
     assert "20/20 planned cells read; wrote donors.json and" in said
     assert "shuffled: hi decision_follows prompt" in said and "pooled decision follows prompt" in said
+    assert ("shuffled, harmful, pooled, post hoc: the value given +0.0 [+0.0, +0.0], the prompt +100.0 "
+            "[+100.0, +100.0] points") in said
+    assert "prompts on another appearance's offset: not worked out (no donor offsets file" in said
     doc = json.loads(sig.metrics_path(donors.FILE).read_text(encoding="utf-8"))
     assert doc["langs"] == ["hi", "en", "zh", "es"] and not doc["missing"]
     assert doc["verdicts"]["shuffled"]["langs"]["zh"] == {"decision_follows": "prompt", "ranks_with": None}
@@ -346,8 +505,10 @@ def test_a_decision_that_stays_with_the_prompt_and_a_value_that_does_not_transfe
     for heading in ("Pre-set readings", "Where each donor leaves the adapter",
                     "Whose decision does the patched adapter follow?",
                     "Do the patched adapter's refusals rank with the value it was given?",
-                    "Does the patched adapter refuse the prompts stock refuses?"):
+                    "Does the patched adapter refuse the prompts stock refuses?",
+                    "Who decides: the prompt, or the value it was given?"):
         assert heading in text
+    assert "Post hoc (decision 162)" in text and "| Shuffled donor | refuses | does not |" in text
     assert "Not read: " in text
     assert "Exploratory (decision 160)" in text and "pooled hi+en+zh+es" in text
     assert "p000" not in text and "The offsets files" not in text    # counts and rates, never a prompt id

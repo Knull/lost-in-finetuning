@@ -1,4 +1,4 @@
-"""posthoc.md, replication.md, donors.md and crosslang.md (P09, decisions 156 to 161): tables of counts,
+"""posthoc.md, replication.md, donors.md and crosslang.md (P09, decisions 156 to 162): tables of counts,
 rates and intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
 """
 
@@ -33,6 +33,8 @@ CROSSLANG = ("Post hoc (decision 159): readings of job 1's projections and of th
              "that already existed. Nothing below is a pre-set reading or a test, and the intervals are "
              "descriptive (bootstrap over prompts). Dev prompts only.")
 DONOR_NAME = {"en": "English donor", "hi": "Hindi donor", "shuffled": "Shuffled donor"}
+TWO_WAY = ("Post hoc (decision 162): added after every reading above had been read. No bar, no call and no "
+           "test; the intervals are descriptive (bootstrap over prompt ids).")
 
 
 def _load(name: str) -> Any:
@@ -503,13 +505,111 @@ def _donor_agreement(doc: Mapping[str, Any]) -> list[str]:
                      "p"], rows)]
 
 
+def _counted(row: Mapping[str, Any], who: str) -> str:
+    if who not in row:
+        return "-"
+    return f"{row[who]}/{row['n']}" + (f" ({_pct(row[who] / row['n'])})" if row["n"] else "")
+
+
+def _donor_two_way(doc: Mapping[str, Any]) -> list[str]:
+    """Decision 162: the pooled four-class table of each arm, then the two differences, pooled and by
+    language."""
+    kinds = {"own_refuses.donor_refuses": ("refuses", "refuses"),
+             "own_refuses.donor_not": ("refuses", "does not"),
+             "own_not.donor_refuses": ("does not", "refuses"),
+             "own_not.donor_not": ("does not", "does not")}
+    lines = ["## Who decides: the prompt, or the value it was given?", "", TWO_WAY, "",
+             "Every prompt of the cells read, not only those where the two decisions differ, by whether "
+             "stock refuses the prompt itself and whether it refuses the prompt's donor (the other prompt "
+             "under the shuffle, the same prompt in the donor language otherwise). Each entry is refusals "
+             "over prompts, pooled over the languages read. The own-value patch and the unpatched adapter "
+             "never saw the donor.", ""]
+    for s in iv.DIRECTION_SETS:
+        rows = []
+        for donor in DONOR_NAME:
+            got = (((doc.get("pooled") or {}).get(s) or {}).get(donor) or {}).get("by_decision")
+            for key, (own, theirs) in kinds.items() if got else ():
+                row = got["classes"][key]
+                rows.append([DONOR_NAME[donor], own, theirs, *(_counted(row, who)
+                                                               for who in ("arm", "matched", "adapter"))])
+        if rows:
+            lines += [f"**{SET_NAME[s].capitalize()} prompts.**", "",
+                      *_table(["Arm", "Stock on the prompt", "Stock on its donor", "Donor arm",
+                               "Own-value patch", "Unpatched adapter"], rows)]
+    lines += ["\"The value given\" is the refusal rate where stock refuses the donor minus where it does "
+              "not, with stock's decision on the prompt held fixed: among the prompts stock refuses, among "
+              "those it does not, and the two weighted by their share. \"The prompt\" is the rate where "
+              "stock refuses the prompt minus where it does not, with the donor's decision held fixed. "
+              "Points. Under the shuffle a prompt's donor is drawn by a keyed hash, so the value given is "
+              "the effect of the value alone and the own-value patch's entry is what chance pairing gives. "
+              "Between languages the two decisions are one prompt's, so read the arm against the own-value "
+              "patch.", ""]
+    rows = []
+    for s in iv.DIRECTION_SETS:
+        for donor in DONOR_NAME:
+            pooled = ((doc.get("pooled") or {}).get(s) or {}).get(donor) or {}
+            wheres = [("pooled " + "+".join(pooled.get("langs") or []), pooled.get("by_decision"))]
+            wheres += [(lang, (((doc["cells"].get(f"{s}_{lang}") or {}).get("arms") or {}).get(donor) or {}
+                               ).get("by_decision")) for lang in doc["langs"]]
+            for where, got in wheres:
+                if not got or "value" not in got:
+                    continue
+                value, prompt, gap = got["value"], got["prompt"], (got.get("arm_minus") or {}).get("matched")
+                rows.append([SET_NAME[s], DONOR_NAME[donor], where,
+                             _est(value["arm"]["standardised"], _pp), _est(value["arm"]["own_refuses"], _pp),
+                             _est(value["arm"]["own_not"], _pp),
+                             _est((value.get("matched") or {}).get("standardised"), _pp),
+                             _est((gap or {}).get("value"), _pp),
+                             _est(prompt["arm"]["standardised"], _pp),
+                             _est((prompt.get("matched") or {}).get("standardised"), _pp)])
+    return [*lines, *_table(["Set", "Arm", "Target", "The value given", "where stock refuses the prompt",
+                             "where it does not", "Own-value patch", "Arm minus own value", "The prompt",
+                             "Own-value patch"], rows)]
+
+
+def _donor_displaced(doc: Mapping[str, Any]) -> list[str]:
+    """Decision 162: the prompts that ran on another appearance's offset, and the pooled readings without
+    them."""
+    why = doc.get("displaced_unavailable")
+    if why:
+        return ["Which prompts ran with the offset of another appearance of their text was not worked out "
+                f"on this machine: {why}.", ""]
+    moved = doc.get("displaced") or {}
+    said = []
+    for donor, cells in moved.items():
+        where = ", ".join(f"{SET_NAME[c.rsplit('_', 1)[0]]} {c.rsplit('_', 1)[1]} {n}"
+                          for c, n in cells.items())
+        said.append(f"{DONOR_NAME[donor]} {sum(cells.values())}" + (f" ({where})" if where else ""))
+    lines = ["Prompts that ran with the offset of another appearance of their text, by cell: "
+             + "; ".join(said) + ". The cells above count them as planned. The pooled readings again "
+             "without them:", ""]
+    rows = []
+    for s in iv.DIRECTION_SETS:
+        for donor in DONOR_NAME:
+            rest = ((doc.get("pooled_without_displaced") or {}).get(s) or {}).get(donor)
+            full = ((doc.get("pooled") or {}).get(s) or {}).get(donor)
+            if not rest or not full or not rest.get("dropped"):
+                continue
+            a, b = rest.get("by_decision") or {}, full.get("by_decision") or {}
+            rows.append([SET_NAME[s], DONOR_NAME[donor], str(rest["dropped"]),
+                         _est(rest.get("arm")), _est(full.get("arm")),
+                         _est(((a.get("value") or {}).get("arm") or {}).get("standardised"), _pp),
+                         _est(((b.get("value") or {}).get("arm") or {}).get("standardised"), _pp),
+                         _est(((a.get("prompt") or {}).get("arm") or {}).get("standardised"), _pp),
+                         _est(((b.get("prompt") or {}).get("arm") or {}).get("standardised"), _pp)])
+    if not rows:
+        return [lines[0].replace(" The pooled readings again without them:", ""), ""]
+    return [*lines, *_table(["Set", "Arm", "Prompts left out", "Sides with the donor", "with them",
+                             "The value given", "with them", "The prompt", "with them"], rows)]
+
+
 def write_donors() -> Path:
     doc = _load("donors.json")
     read = sum(len(c["arms"]) for c in doc["cells"].values())
     lines = [f"# P09 donor patches on `{doc['adapter']}` at layer {doc['layer']}, mask {doc['mask'].upper()}",
              "", DONORS, "", f"{read} of {doc['planned']} planned cells read.", "",
              *_donor_verdicts(doc), *_donor_rates(doc), *_donor_follows(doc), *_donor_ranks(doc),
-             *_donor_agreement(doc)]
+             *_donor_agreement(doc), *_donor_two_way(doc)]
     files = doc.get("offsets_files") or {}
     if files:
         short = {d: sum(c.get("no_donor", 0) for c in f["cells"].values()) for d, f in files.items()}
@@ -521,7 +621,7 @@ def write_donors() -> Path:
                   + ("The shuffled pairing of every cell read matches the offsets file."
                      if doc.get("pairing_checked") else
                      "The shuffled offsets file is not on this machine, so its pairing was not checked."),
-                  ""]
+                  "", *_donor_displaced(doc)]
     if doc["missing"]:
         lines += [f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).",
                   ""]

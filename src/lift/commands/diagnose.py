@@ -36,7 +36,7 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decisions 156 to 161; none of it changes a pre-set reading):
+After the pre-set reports (decisions 156 to 162; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
@@ -52,7 +52,8 @@ After the pre-set reports (decisions 156 to 161; none of it changes a pre-set re
  13. lift diagnose donors --register                        laptop  another language's value and another
                                                                     prompt's; commit and push
      lift diagnose donors --all                             GPU   the three donor arms, mask M1
-     lift diagnose donors --read                            laptop  donors.json and .md
+     lift diagnose donors --read                            laptop  donors.json and .md, with the
+                                                                    cells by both decisions (162)
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -470,6 +471,25 @@ def _donors(args: argparse.Namespace) -> int:
                         for lang, row in got["langs"].items()]
                 print(f"{donor}: " + "; ".join(rows) + f"; pooled decision follows "
                       f"{got['pooled_decision_follows']}")
+
+            def points(row: dict | None) -> str:
+                if not row or row.get("estimate") is None or row.get("lo") is None:
+                    return "undefined"
+                return f"{100 * row['estimate']:+.1f} [{100 * row['lo']:+.1f}, {100 * row['hi']:+.1f}]"
+
+            # Decision 162, post hoc: the shuffled arm's two differences, pooled over the languages read.
+            for set_name, arms in (doc.get("pooled") or {}).items():
+                got = (arms.get(donors.SHUFFLED) or {}).get("by_decision") or {}
+                if "value" in got:
+                    print(f"shuffled, {set_name}, pooled, post hoc: the value given "
+                          f"{points(got['value']['arm']['standardised'])}, the prompt "
+                          f"{points(got['prompt']['arm']['standardised'])} points")
+            if doc.get("displaced_unavailable"):
+                print(f"prompts on another appearance's offset: not worked out "
+                      f"({doc['displaced_unavailable']})")
+            else:
+                print("prompts on another appearance's offset: " + ", ".join(
+                    f"{donor} {sum(cells.values())}" for donor, cells in doc["displaced"].items()))
             if doc["missing"]:
                 print(f"{len(doc['missing'])} planned cells are not in yet ({donors.FILE} lists each with "
                       "why)", file=sys.stderr)

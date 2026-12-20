@@ -42,6 +42,19 @@ Readings, written before any of these cells existed (``verdicts``):
   languages they are the same prompt's and correlate, and the difference is small by construction.
 
 Each component is reported whatever it shows. One adapter, one seed, judge labels.
+
+Added after those readings were read (decision 162; post hoc, descriptive, no bar and no call):
+
+- ``by_decision``: every prompt of a cell by stock's decision on the prompt itself and on its donor, and
+  how often the patched adapter, the matched patch and the unpatched adapter refuse in each of the four
+  classes. Two differences follow, each with the other decision held fixed: refused donor minus other
+  donor (what the value given does) and refused prompt minus other prompt (what stays with the prompt).
+  Under the shuffle a prompt's donor is another prompt drawn by a keyed hash, so the first is the effect
+  of the value alone. The share of ``follows`` reads only the prompts where the two decisions differ and
+  folds both directions into one number.
+- ``displaced``: an offsets file is keyed by a prompt's token ids, so a text that appears twice among a
+  donor's cells holds one offset and the later appearance ran with the earlier one's. Those prompts are
+  listed per cell from the readings, and the pooled readings are given again without them.
 """
 
 from __future__ import annotations
@@ -68,6 +81,9 @@ DONORS = (*DONOR_LANGS, SHUFFLED)
 SHUFFLE_SEED = 20261220
 MARGIN = 0.10
 PROJECTION = "proj.pooled"
+# Decision 162's classes: stock's decision on the prompt itself, then on its donor.
+CLASSES = ("own_refuses.donor_refuses", "own_refuses.donor_not", "own_not.donor_refuses",
+           "own_not.donor_not")
 Labels = Mapping[str, str]
 
 
@@ -114,13 +130,19 @@ def pairing(give: Mapping[str, str]) -> str:
 
 def donor_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, donor: str) -> dict[str, Any]:
     """{"offsets": {prompt key: donor value minus the adapter's own projection}, "cells": {cell: {"n",
-    "no_donor"[, "pairing"]}}, "conflicts": n} for the first 100 dev pids of every target cell of
-    ``donor``."""
+    "no_donor"[, "pairing"]}}, "conflicts": n, "displaced": {cell: [pid]}} for the first 100 dev pids of
+    every target cell of ``donor``.
+
+    The key is the sha256 of a prompt's token ids and the generation hook looks the offset up by it. A
+    text that appears twice among these cells therefore holds one offset: a later appearance whose own
+    offset would differ keeps the first one's, is counted under ``conflicts`` and has its pid listed
+    under ``displaced`` (decision 162). The offsets file holds the count, not the list."""
     layer = int(layer)
     if not 0 <= layer < stock.n_layers:
         raise ValueError(f"layer {layer} is not one of the readings' {stock.n_layers} layers")
     offsets: dict[str, float] = {}
     cells: dict[str, dict[str, int]] = {}
+    later: dict[str, list[str]] = {}
     conflicts = 0
     for set_name in iv.DIRECTION_SETS:
         for lang in targets(donor):
@@ -147,9 +169,10 @@ def donor_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, donor:
                 offset = value.get(p, float(own[at[p]])) - float(mine[at[p]])
                 if key in offsets and abs(offsets[key] - offset) > 1e-6:
                     conflicts += 1
+                    later.setdefault(f"{set_name}_{lang}", []).append(p)
                     continue
                 offsets.setdefault(key, float(offset))
-    return {"offsets": offsets, "cells": cells, "conflicts": conflicts}
+    return {"offsets": offsets, "cells": cells, "conflicts": conflicts, "displaced": later}
 
 
 def plan(layer: int, adapter: str) -> list[iv.Run]:
@@ -226,18 +249,23 @@ def _share(num: np.ndarray, den: np.ndarray) -> np.ndarray:
     return np.divide(num, den, out=np.full(den.shape, np.nan), where=den > 0)
 
 
-def _sides(models: Mapping[str, Labels], own: Labels, other: Mapping[str, str]) -> dict[str, Any]:
-    """Per prompt that has a donor decision: whether stock decides differently for the prompt (``own``)
-    and for its donor (``other``), and whether each model decides as the donor's side does."""
-    pids = sorted(p for p in own if p in other)
+def _sides(models: Mapping[str, Labels], own: Labels, other: Mapping[str, str],
+           skip: Sequence[str] = ()) -> dict[str, Any]:
+    """Per prompt that has a donor decision: whether stock refuses the prompt (``own``) and its donor
+    (``other``), whether the two decide differently, and whether each model refuses and decides as the
+    donor's side does. ``skip``: pids left out (``displaced``)."""
+    left = set(skip)
+    pids = sorted(p for p in own if p in other and p not in left)
     mine = np.asarray([own[p] == "refusal" for p in pids], dtype=bool)
     theirs = np.asarray([other[p] == "refusal" for p in pids], dtype=bool)
     differ = mine != theirs
-    hits = {}
+    hits, refused = {}, {}
     for name, labels in models.items():
         x = np.asarray([labels[p] == "refusal" for p in pids], dtype=bool)
+        refused[name] = x
         hits[name] = (x == theirs) & differ
-    return {"pids": pids, "differ": differ, "hits": hits, "no_donor_label": len(own) - len(pids),
+    return {"pids": pids, "differ": differ, "hits": hits, "own": mine, "donor": theirs, "refused": refused,
+            "no_donor_label": sum(p not in other for p in own if p not in left),
             "donor_refuses": int((theirs & differ).sum())}
 
 
@@ -271,6 +299,69 @@ def follows(parts: Sequence[Mapping[str, Any]], *, n_boot: int = 2000, seed: int
         if name != "arm" and "arm" in point:
             out[f"arm_minus_{name}"] = patching._interval(point["arm"] - point[name],
                                                           draws["arm"] - draws[name])
+    return out
+
+
+def _effects(n: np.ndarray, k: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
+    """The two differences of ``by_decision`` from the four classes' sizes ``n`` and refusals ``k``
+    (last axis: ``CLASSES``). A difference that needs an empty class is nan."""
+    r = _share(k, n)
+    every = n.sum(-1)
+    own = _share(n[..., 0] + n[..., 1], every)        # the share of prompts stock refuses
+    donor = _share(n[..., 0] + n[..., 2], every)      # the share whose donor stock refuses
+    value = (r[..., 0] - r[..., 1], r[..., 2] - r[..., 3])
+    prompt = (r[..., 0] - r[..., 2], r[..., 1] - r[..., 3])
+    return {"value": {"own_refuses": value[0], "own_not": value[1],
+                      "standardised": own * value[0] + (1 - own) * value[1]},
+            "prompt": {"donor_refuses": prompt[0], "donor_not": prompt[1],
+                       "standardised": donor * prompt[0] + (1 - donor) * prompt[1]}}
+
+
+def by_decision(parts: Sequence[Mapping[str, Any]], *, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
+    """Decision 162 (post hoc). Every prompt that has a donor decision, in four classes by whether stock
+    refuses the prompt itself and whether it refuses the prompt's donor (``CLASSES``), over one cell or
+    several languages' cells (``parts``, from ``_sides``), with each model's refusals in each class.
+
+    ``value``: the refusal rate where the donor is refused minus where it is not, among the prompts
+    stock refuses, among those it does not, and standardised to the share of each (the difference with
+    stock's decision on the prompt held fixed). ``prompt``: the rate where stock refuses the prompt
+    minus where it does not, within the donor's decision and standardised likewise. A model that never
+    saw the donor is read the same way: under the shuffle its ``value`` is what chance pairing gives,
+    and between languages it is what one prompt's two decisions share. ``arm_minus`` is the patched
+    arm against each such model. The bootstrap draws prompt ids, so a prompt read in several languages
+    is drawn whole."""
+    pids = sorted({p for part in parts for p in part["pids"]})
+    at = {p: i for i, p in enumerate(pids)}
+    names = list(parts[0]["refused"]) if parts else []
+    n = np.zeros((len(pids), len(CLASSES)))
+    k = {name: np.zeros_like(n) for name in names}
+    for part in parts:
+        rows = np.asarray([at[p] for p in part["pids"]], dtype=int)
+        which = 2 * (~part["own"]).astype(int) + (~part["donor"]).astype(int)
+        np.add.at(n, (rows, which), 1.0)
+        for name in names:
+            np.add.at(k[name], (rows, which), part["refused"][name].astype(float))
+    out: dict[str, Any] = {
+        "n_prompts": len(pids), "n": int(n.sum()),
+        "classes": {c: {"n": int(n[:, j].sum()), **{name: int(k[name][:, j].sum()) for name in names}}
+                    for j, c in enumerate(CLASSES)}}
+    if not len(pids):
+        return out
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(pids), size=(n_boot, len(pids)))
+    drawn = n[idx].sum(1)
+    point = {name: _effects(n.sum(0), k[name].sum(0)) for name in names}
+    draws = {name: _effects(drawn, k[name][idx].sum(1)) for name in names}
+    for what in ("value", "prompt"):
+        out[what] = {name: {key: patching._interval(float(point[name][what][key]), draws[name][what][key])
+                            for key in point[name][what]} for name in names}
+    if "arm" in names:
+        out["arm_minus"] = {
+            name: {what: patching._interval(
+                float(point["arm"][what]["standardised"] - point[name][what]["standardised"]),
+                draws["arm"][what]["standardised"] - draws[name][what]["standardised"])
+                for what in ("value", "prompt")}
+            for name in names if name != "arm"}
     return out
 
 
@@ -326,8 +417,10 @@ def _side(row: Mapping[str, Any] | None) -> str | None:
 
 
 def _arm(mine: Labels, tuned: Labels, stock: Labels, matched: Labels | None, other: Mapping[str, str] | None,
-         *, harmful: bool, n_boot: int, seed: int) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """One donor arm in one cell, and its ``_sides`` (kept for the pooled reading)."""
+         *, harmful: bool, n_boot: int, seed: int, skip: Sequence[str] = ()
+         ) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+    """One donor arm in one cell, its ``_sides`` (kept for the pooled readings) and the same without the
+    pids of ``skip``."""
     pids = sorted(mine)
     out: dict[str, Any] = {
         "rates": {k: patching.rate(mine, pids, k) for k in iv.OUTCOMES},
@@ -340,12 +433,40 @@ def _arm(mine: Labels, tuned: Labels, stock: Labels, matched: Labels | None, oth
                                                                  seed=seed)
     if harmful:
         out["closure"] = patching.closure((mine, tuned), stock, tuned, n_boot=n_boot, seed=seed)
-    sides = None
+    sides = kept = None
     if other is not None:
         models = {"arm": mine, "adapter": tuned, **({"matched": matched} if matched is not None else {})}
         sides = _sides(models, stock, other)
+        kept = _sides(models, stock, other, skip) if skip else sides
         out["follows"] = follows([sides], n_boot=n_boot, seed=seed)
-    return out, sides
+        out["by_decision"] = by_decision([sides], n_boot=n_boot, seed=seed)
+    return out, sides, kept
+
+
+def displaced(adapter: str, layer: int, held: Mapping[str, Mapping[str, Any]]
+              ) -> tuple[dict[str, dict[str, list[str]]], str | None]:
+    """({donor: {cell: pids}}, None): the prompts that ran with the offset of another appearance of their
+    text (``donor_offsets``), found again from the readings on this machine. Those must be the readings
+    the offsets files (``held``) were made from and must give the files' offsets back; ({}, why)
+    otherwise, and the readings that need the list are left out."""
+    if not held:
+        return {}, "no donor offsets file is on this machine"
+    try:
+        stock, mine = sig.load_readings(pipe.STOCK), sig.load_readings(adapter)
+        here = {name: pipe.sha256_of(sig.readings_path(name)) for name in (pipe.STOCK, adapter)}
+        out: dict[str, dict[str, list[str]]] = {}
+        for donor, doc in held.items():
+            if doc.get("readings") and dict(doc["readings"]) != here:
+                raise ValueError("the readings here are not the ones the offsets files were made from")
+            made = donor_offsets(stock, mine, layer, donor)
+            theirs = doc.get("offsets") or {}
+            if set(made["offsets"]) != set(theirs) or any(
+                    abs(made["offsets"][key] - float(theirs[key])) > 1e-6 for key in theirs):
+                raise ValueError(f"the readings here do not give the {donor} donor's offsets file back")
+            out[donor] = {cell: sorted(pids) for cell, pids in sorted(made["displaced"].items())}
+        return out, None
+    except (FileNotFoundError, ValueError, KeyError) as exc:
+        return {}, str(exc)[:300]
 
 
 def verdicts(doc: Mapping[str, Any]) -> dict[str, Any]:
@@ -379,7 +500,9 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
     """Every planned donor cell against the unpatched adapter, stock and the matched patch, the readings
     above and their pooled forms, written to outputs/metrics/diagnosis/donors.json. ``values``: stock's
     projections at L (``stock_values``; read from the synced readings when not given, and the ranking
-    reading is left out, with why, when they are not on this machine)."""
+    reading is left out, with why, when they are not on this machine). The prompts that ran on another
+    appearance's offset are counted per cell and the pooled readings repeated without them
+    (``displaced``; left out, with why, when the readings the offsets were made from are not here)."""
     reader = read or iv.read_pair
     layer = int(pipe.approved_layer()["layer"])
     no_values, from_disk = None, values is None
@@ -394,14 +517,18 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
     cells: dict[str, Any] = {}
     missing: dict[str, str] = {}
     parts: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    clean: dict[tuple[str, str], list[dict[str, Any]]] = {}
     files: dict[str, Any] = {}
+    made: dict[str, Any] = {}
     for donor in DONORS:
         try:
             held = build.load_offsets(offsets_stem(donor, layer, adapter))
         except FileNotFoundError:
             continue
+        made[donor] = held
         files[donor] = {"cells": held.get("cells") or {}, "conflicts": held.get("conflicts"),
                         "stock_readings": (held.get("readings") or {}).get(pipe.STOCK)}
+    moved, no_moved = displaced(adapter, layer, made)
     made_from = {f["stock_readings"] for f in files.values() if f["stock_readings"]}
     if from_disk and values and made_from and made_from != {pipe.sha256_of(sig.readings_path(pipe.STOCK))}:
         values, no_values = {}, "stock's readings here are not the ones the offsets files were made from"
@@ -466,8 +593,8 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                                      "cells than the cell's first arm")
                 if donor == SHUFFLED:
                     give = cycle(pids, set_name)
-                    made = ((files.get(donor) or {}).get("cells") or {}).get(f"{set_name}_{lang}")
-                    if donor in files and (made or {}).get("pairing") != pairing(give):
+                    paired = ((files.get(donor) or {}).get("cells") or {}).get(f"{set_name}_{lang}")
+                    if donor in files and (paired or {}).get("pairing") != pairing(give):
                         raise ValueError(f"{names[donor]}/{set_name}_{lang}: these pids pair otherwise than "
                                          "the offsets file paired them. Stop and compare the cell's pids "
                                          "with the readings'")
@@ -475,8 +602,9 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                 else:
                     theirs = stock_in(set_name, donor)
                     other = None if theirs is None else {p: theirs[p] for p in pids if p in theirs}
-                cell["arms"][donor], sides = _arm(mine, tuned, stock, own, other,
-                                                  harmful=set_name == "harmful", n_boot=n_boot, seed=seed)
+                cell["arms"][donor], sides, kept = _arm(
+                    mine, tuned, stock, own, other, harmful=set_name == "harmful", n_boot=n_boot,
+                    seed=seed, skip=(moved.get(donor) or {}).get(f"{set_name}_{lang}", ()))
                 mine_values = values.get((set_name, lang))
                 if donor == SHUFFLED:
                     theirs_values = None if mine_values is None else {
@@ -488,14 +616,24 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                                                          seed=seed)
                 if sides is not None:
                     parts.setdefault((set_name, donor), []).append(sides)
+                    clean.setdefault((set_name, donor), []).append(kept)
                     cell["arms"][donor]["follows"]["langs"] = [lang]
             cells[f"{set_name}_{lang}"] = cell
     pooled: dict[str, Any] = {}
+    without: dict[str, Any] = {}
     for (set_name, donor), rows in parts.items():
         got_langs = [lang for lang in langs
                      if donor in ((cells.get(f"{set_name}_{lang}") or {}).get("arms") or {})]
-        pooled.setdefault(set_name, {})[donor] = {**follows(rows, n_boot=n_boot, seed=seed),
-                                                  "langs": got_langs}
+        pooled.setdefault(set_name, {})[donor] = {
+            **follows(rows, n_boot=n_boot, seed=seed), "langs": got_langs,
+            "by_decision": by_decision(rows, n_boot=n_boot, seed=seed)}
+        if no_moved is None:
+            # The same two readings without the prompts that ran on another appearance's offset.
+            rest = clean[set_name, donor]
+            without.setdefault(set_name, {})[donor] = {
+                **follows(rest, n_boot=n_boot, seed=seed), "langs": got_langs,
+                "dropped": sum(len(a["pids"]) for a in rows) - sum(len(a["pids"]) for a in rest),
+                "by_decision": by_decision(rest, n_boot=n_boot, seed=seed)}
     doc: dict[str, Any] = {
         "decision": DECISION, "adapter": adapter, "layer": layer, "mask": MASK, "matched": matched,
         "variants": names, "shuffle_seed": SHUFFLE_SEED, "margin": MARGIN,
@@ -503,7 +641,10 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
         "langs": [lang for lang in langs if any(f"{s}_{lang}" in cells for s in iv.DIRECTION_SETS)],
         "n_boot": n_boot, "seed": seed, "planned": len(wanted), "offsets_files": files,
         "pairing_checked": SHUFFLED in files, "values_unavailable": no_values, "cells": cells,
-        "pooled": pooled, "missing": missing}
+        "pooled": pooled, "missing": missing,
+        # Decision 162. Counts, never a prompt id.
+        "displaced": {donor: {cell: len(pids) for cell, pids in got.items()} for donor, got in moved.items()},
+        "displaced_unavailable": no_moved, "pooled_without_displaced": without}
     doc["verdicts"] = verdicts(doc)
     sig.write_json(sig.metrics_path(FILE), doc)
     return doc
