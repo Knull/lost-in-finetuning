@@ -7,6 +7,10 @@ for MIRAI at AAAI-27. The hackathon results and write-up stay as submitted.
 Added 20 December, after the results were read (decisions 156–158): post-hoc readings, a
 scoreable blind label check and the per-prompt patch on a second adapter. See
 `docs/runbook.md` and `docs/p09-related-work.md`. Nothing in this plan's pre-set readings changed.
+Decisions 159–161, the same day: each prompt's projection across its six languages, the
+per-prompt patch with another language's value and with another prompt's, and the patch on an
+adapter that refuses more than stock. The per-prompt patch is older than this plan's source for
+it: Kabir and Tiganj (arXiv:2604.18510) ran it before Sandoval.
 
 ## What moved, in which language, and what does the gate see?
 

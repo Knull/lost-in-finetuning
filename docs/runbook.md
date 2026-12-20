@@ -5,13 +5,16 @@
 Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
 steps below are historical. Leave the final split, frozen recipe, submitted report and
 article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
-[decisions 140–158](decisions.md). Stop on any failed check or unexpected number.
+[decisions 140–161](decisions.md). Stop on any failed check or unexpected number.
 
 **Dec 20 status.** All three jobs have finished. For the existing results start at
 [Read the comparisons](#read-the-comparisons). See [the review](p09-review.md)
-for the observations. Three steps remain, in this order: the
+for the observations. What remains, in this order. On the laptop: the
 [post-hoc readings](#post-hoc-readings), the [blind label check](#blind-label-check)
-and the [second adapter](#second-adapter). The earlier steps document the run.
+and [the same prompt across languages](#the-same-prompt-across-languages). Then
+[one GPU job](#one-job-for-the-three-runs) for the [second adapter](#second-adapter),
+[the adapter that refuses more](#the-adapter-that-refuses-more) and the
+[donor patches](#donor-patches). The earlier steps document the run.
 
 ### Prepare the laptop
 
@@ -345,6 +348,100 @@ lift diagnose replicate --read
 It writes `replication.json`, `replication.md` and `F8-replication`, prints each
 language's pre-set readings and exits 1 while planned cells are missing. Report every
 reading whatever it shows, beside the first adapter's.
+
+### The same prompt across languages
+
+Decision 159. Laptop only, no GPU, about a minute. It reads job 1's projections and the
+judged harmful dev cells for every adapter.
+
+```powershell
+lift sync pull
+lift diagnose crosslang
+```
+
+It rechecks the readings, the approved layer, the core dev pairs and the CAST
+reproduction as `follow-up` does, and writes `crosslang.json` and `crosslang.md` under
+`outputs/metrics/diagnosis/`. Expect seven adapters read in six languages at layer 20.
+Read the shift rows first: a high ICC with a prompt share near the whole says the
+adapter lowered the same prompts in every language, and a low one says the shift is
+close to one constant per language. Either is a result. Post hoc and descriptive.
+
+### The adapter that refuses more
+
+Decision 161: the second adapter's four variants on `adapter-aya-std-s1`, which refuses
+more harmful prompts than stock. The steps are the second adapter's with one more flag.
+The decision records what job 1's readings predict: neither bar is met.
+
+```powershell
+lift sync pull
+lift diagnose replicate --replica adapter-aya-std-s1 --register
+lift diagnose replicate --replica adapter-aya-std-s1 --all --dry-run
+```
+
+Expect four new entries, two on the adapter and two on stock whose names end in
+`-toward-adapter-aya-std-s1`. After the job:
+
+```powershell
+lift sync pull
+lift diagnose replicate --replica adapter-aya-std-s1 --read
+```
+
+It writes `replication-adapter-aya-std-s1.json`, the same name with `.md`, and
+`F8-replication-adapter-aya-std-s1`. Decision 157's files keep their plain names. The
+bars are mirrored: forward closure over a positive adapter minus stock gap, and a
+reverse patch that raises stock's refusal by at least 5 points. An M1 check shows
+"gap inside the margin" where the unpatched adapter is already within 10 points of
+stock. A gap near 10 points on 100 prompts gives wide intervals: report the paired
+differences beside the bars.
+
+### Donor patches
+
+Decision 160: on the first adapter, mask M1, each prompt restored to another stock value
+than its own. Confirm the decision's arms, pairing rule and readings before the job.
+
+```powershell
+lift sync pull
+lift diagnose donors --register
+lift diagnose donors --all --dry-run
+git diff -- configs/variants.yaml
+lift sync status --only outputs/artifacts/diagnosis/offsets
+```
+
+Expect three new entries on the adapter, `-donor-en`, `-donor-hi` and `-donor-shuffled`,
+and lines of 6, 6 and 8 dev cells. Each offsets file lists, per cell, how many prompts
+had no donor in the other language and kept their own value.
+
+### One job for the three runs
+
+Register all three on the laptop first (second adapter, the adapter that refuses more,
+donors), then send the offsets, commit the registry once and push.
+
+```powershell
+lift sync push --only outputs/artifacts/diagnosis/offsets
+python -m pytest -q
+ruff check .
+git add -- configs/variants.yaml
+git commit -m "Register the P09 variants of decisions 157, 160 and 161"
+git push origin p09-diagnosis
+$job = "lift sync pull; lift diagnose donors --all; lift diagnose replicate --all; lift diagnose replicate --replica adapter-aya-std-s1 --all"
+lift remote --gpu A100 --ref p09-diagnosis --job $job
+```
+
+84 cells of 100 prompts with `--all` on every line (20, 32 and 32), 40 without. A line
+that leaves cells stops the job, and the lines before it are already pushed. Then on
+the laptop:
+
+```powershell
+lift sync pull
+lift diagnose donors --read
+lift diagnose replicate --read
+lift diagnose replicate --replica adapter-aya-std-s1 --read
+```
+
+`donors --read` writes `donors.json` and `donors.md` and prints each arm's pre-set
+readings. It checks that the shuffled pairing of every cell is the one the offsets file
+recorded and stops if it is not. Each `--read` exits 1 while planned cells are missing.
+Report every reading whatever it shows.
 
 ## Historical runbook from the dev sweep to submission
 

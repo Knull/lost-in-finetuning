@@ -185,6 +185,34 @@ Items 1 and 2 are the abstract. Items 3 and 4 are one sentence each. Items 5 to 
 if space allows. The decision-158 label check and the decision-157 second adapter
 decide how firmly items 1 and 2 can be worded.
 
+## The additions of decisions 159 to 161
+
+Three questions the papers above leave open on this model, each with a borrowed method. One
+search was run for each on 20 December, so "not found" is weaker here than above.
+
+- **What does the patched value carry?** Give the adapter another prompt's stock value, or
+  the same prompt's value from another language, in place of its own (decision 160). Donor
+  controls of this kind exist for multilingual generation: matched, shuffled and mean donors
+  that split a patch's effect into a content-specific and a content-independent part
+  ("Language Defaults Before Content", arXiv:2611.12538). Patching in the parallel English
+  activations fixes wrong answers in other languages in an EACL 2026 paper (Anthology
+  2026.eacl-long.225). Neither is about refusal or about a fine-tuned model. Kabir and
+  Tiganj and Sandoval patch each prompt's own value only. No paper found asks whether a
+  refusal decision follows a donor prompt's value or stays with the prompt.
+- **Is the shift a property of the prompt or of its wording?** Each prompt's shift
+  correlated across its six languages (decision 159). Wang et al. compare directions between
+  languages and Zhang tests whether a direction from one language works in another. No
+  paper found follows single prompts across languages after fine-tuning in one of them.
+- **Does a benign gain in refusal use the same direction as a benign loss?** The patch on
+  an adapter that refuses more (decision 161). Cao et al. sort benign recipes into those
+  that weaken refusal and those that do not. "Refusal geometry reflects refusal training"
+  (arXiv:2608.25390) has refusal and non-refusal training targets moving activations along
+  one axis in opposite directions. Job 1's readings already say this adapter's projection
+  did not rise, so the expected result is a dissociation, and it is worth one line of the
+  abstract only if the patch confirms it.
+
+All three were read from search excerpts. Read the two donor papers before citing either.
+
 ## Claims to avoid
 
 - "We show that harmfulness remains decodable after fine-tuning." Cao et al., Zhao et

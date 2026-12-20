@@ -78,6 +78,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
   diagnose/     activations directions signatures gates hooks build interventions pipeline report timing <- P09
                 coverage followup refusal_loss link_stats multiplicity costs
                 patching posthoc replication humancheck notes                     <- decisions 156-158
+                crosslang donors                                                  <- decisions 159-161
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -345,7 +346,7 @@ six languages, so pairing, splitting and clustering all go by pid.
   by path and sha in configs/preflight_allow.yaml (our own page code and prose, read by a person), and
   prints each; keep page code compact so no new blob needs listing.
 - **P09 (MIRAI diagnosis, Dec 20).** [The plan](prompts/P09_diagnosis.md) and decisions
-  140–158 supersede P06 where they differ. This is exploratory work after submission.
+  140–161 supersede P06 where they differ. This is exploratory work after submission.
   Fit on train and fit, choose L on train, and evaluate on dev only. Keep the submitted
   article and the frozen evaluation unchanged. All three Tiny Aya jobs finished.
   The train rule chose layer 20 and a person approved it before job 3. The dev grid
@@ -379,5 +380,13 @@ six languages, so pairing, splitting and clustering all go by pid.
     `adapter-indicalign-std-s1`: `--register` and `--read` on the laptop, the job line
     between them. The review's second part has the changed readings.
     [Related work](docs/p09-related-work.md) says what was already known.
+  - Decisions 159–161 (Dec 20, midday) ask what the patched value carries. `lift diagnose
+    crosslang` (laptop) reads each prompt's projection across its six languages.
+    `lift diagnose donors` gives the first adapter another stock value than the prompt's
+    own under mask M1: the same prompt's in English or Hindi, or another prompt's
+    (`--register` and `--read` on the laptop, the job line between them).
+    `lift diagnose replicate --replica adapter-aya-std-s1` runs the patch on the adapter
+    that refuses more than stock, with mirrored readings and its own report files. The
+    runbook has [one job for the three runs](docs/runbook.md#one-job-for-the-three-runs).
   - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA.
     The earlier prompt sequence is in `prompts/README.md`.
