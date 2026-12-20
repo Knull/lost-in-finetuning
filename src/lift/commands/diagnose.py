@@ -23,8 +23,9 @@ stages run after `lift sync pull` too.
      lift diagnose interventions --only castreq --all       GPU   the gate swap on dev prompts
   5. lift diagnose pick-layer --read                        laptop  the table and the rule's outcome
   6. lift diagnose register --layer L                       laptop  records L, writes the offsets files and
-                                                                    the entries; lift sync push; commit, push
+                                                                    registry. See scoped sync in runbook.
      lift diagnose tables; lift diagnose follow-up          laptop  refresh readings at approved L
+     lift diagnose report                                  laptop  read the gate swap before plotting
      lift diagnose figures                                 laptop  figures F1–F4 and gate review
   7. lift diagnose interventions --only direction --all     GPU   the direction interventions at L
   8. lift diagnose tables; lift diagnose follow-up           laptop  check the synced dev grid
@@ -33,7 +34,7 @@ stages run after `lift sync pull` too.
 
 On the laptop, lift diagnose coverage checks local dev pairs without writing or syncing.
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
-refusal loss and timing. Only report computes the intervention family's adjusted p-values.
+refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -186,7 +187,9 @@ def _register(args: argparse.Namespace) -> int:
     for name, what in outcome.items():
         print(f"{name}: {what}")
     print("commit configs/variants.yaml and push it to the ref the GPU job runs"
-          + ("; `lift sync push` sends the offsets files and layer.json" if args.layer is not None else ""))
+          + ("\nSend the offsets and layer.json after checking the scoped sync status in the runbook.\n"
+             "lift sync push --only outputs/artifacts/diagnosis/offsets --only outputs/metrics/diagnosis"
+             if args.layer is not None else ""))
     return 0
 
 

@@ -343,10 +343,12 @@ six languages, so pairing, splitting and clustering all go by pid.
   Decision 115: `lift publish preflight` passes model-output windows only in the history blobs listed
   by path and sha in configs/preflight_allow.yaml (our own page code and prose, read by a person), and
   prints each; keep page code compact so no new blob needs listing.
-- **P09 (MIRAI diagnosis, Dec 18).** [The plan](prompts/P09_diagnosis.md) and decisions
-  140–154 supersede P06 where they differ. This is exploratory work after submission.
+- **P09 (MIRAI diagnosis, Dec 20).** [The plan](prompts/P09_diagnosis.md) and decisions
+  140–155 supersede P06 where they differ. This is exploratory work after submission.
   Fit on train and fit, choose L on train, and evaluate on dev only. Keep the submitted
-  article and the frozen evaluation unchanged. There are no Tiny Aya P09 results yet.
+  article and the frozen evaluation unchanged. All three Tiny Aya jobs finished.
+  The train rule chose layer 20 and a person approved it before job 3. The dev grid
+  covers 84/84 harmful cells. The four extra standard seeds have no benign judgements.
   - Follow [Diagnosis (P09)](docs/runbook.md#diagnosis-p09) and `lift diagnose --help`.
     Job 1 reduces the two token positions to readings and saves the stock preamble check.
     Each run records timing separately under `outputs/metrics/diagnosis/timing/`.
@@ -362,5 +364,10 @@ six languages, so pairing, splitting and clustering all go by pid.
     pins when registering variants. Never publish directions, offsets or model outputs.
     `diag_ablate`, `diag_offset` and `diag_cast` are excluded from the repair sweep,
     selection and final split. No diagnosis table goes into the article's report.
-  - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA. F1–F5 wait for
-    the first job's readings. The earlier prompt sequence is in `prompts/README.md`.
+  - `lift diagnose validate` checks 18 gate and 65 direction cells, then writes
+    `postjob.md` and F1–F5. See the [methods and claims review](docs/p09-review.md)
+    for the hard-benign cost of raising refusal and the limits of the gate swap.
+    Human refusal review remains open. The optional `--private-review` worksheet
+    stays under `outputs/.cache/diagnosis-review/`. Never sync or commit it.
+  - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA.
+    The earlier prompt sequence is in `prompts/README.md`.

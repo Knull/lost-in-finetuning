@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from matplotlib import rc_context
@@ -62,9 +63,15 @@ def path_figure(data: checks.Results) -> Figure:
     path = [f"wiseft-l{w}-{data.adapter}" for w in ("0.75", "0.50", "0.25")]
     variants += [data.adapter, *path, "stock"]
     grid = {(p["lang"], p["variant"]): p for p in data.follow["link"]["grid"]["points"]}
+    keys = ("request_deep", "template_at_L", "refusal")
+    bounds = [grid[lang, v][k][field] for lang in LANG for v in variants
+              for k in keys for field in ("lo", "estimate", "hi")]
+    if any(x is None or not math.isfinite(x) for x in bounds):
+        raise ValueError("missing or non-finite retention figure estimate or interval")
+    lower, upper = min(0., min(bounds) - .04), max(1.12, max(bounds) + .04)
     for lang, ax in _panels(fig):
         ax.axvspan(5.55, 10.5, color="#F0F5F9", zorder=-2)
-        for i, key in enumerate(("request_deep", "template_at_L", "refusal")):
+        for i, key in enumerate(keys):
             _, color, marker = series[i]
             vals = [grid[lang, v][key] for v in variants]
             xs = [j + (i - 1) * .18 for j in range(len(vals))]
@@ -75,14 +82,14 @@ def path_figure(data: checks.Results) -> Figure:
         ax.set_xticks(range(11), ["A1", "A2", "A3", "I1", "I2", "I3", "S", ".75", ".50", ".25", "0"],
                       fontsize=8.6)
         ax.set_xlim(-.5, 10.5)
-        ax.set_yticks([0, .25, .5, .75, 1])
-        ax.set_ylim(bottom=0, top=max(1.12, ax.get_ylim()[1]))
+        ax.set_yticks([i / 4 for i in range(math.ceil(lower * 4), math.floor(upper * 4) + 1)])
+        ax.set_ylim(lower, upper)
     return fig
 
 
 def gate_figure(data: checks.Results) -> Figure:
     fig = _page(2, "Gate coverage and the cost of changing the gate",
-                "Firing groups use stress answers.  Harmful flags and refusals use paired dev prompts.  "
+                "Firing is recomputed by stress answer.  Flags and refusals use paired dev prompts.  "
                 "The swap also changes the vector and threshold.", 5.45)
     g = data.gates["on_adapter"]
     series = [(f"CAST  ·  template, layer {g['cast']['layer']}", TEAL, "o"),

@@ -2,6 +2,28 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 20, 2026 — P09 reporting and private review after job 3
+
+155. **Audit the dev results without changing the design.** The figures and worksheet
+     were implemented while job 3 ran, after we had seen the readings and gate swap.
+     This entry records reporting choices after the run. Items 140–154 still govern
+     the analysis. No thresholds, arms, prompts, labels or test families changed.
+     Use the full eight-test adjustment after both ablations arrive. Keep the
+     six AUROC comparisons separate. Report signed changes, absolute rates, closure
+     above 100%, undefined draws and hard-benign refusals, including negative results.
+     Check the margins, discordant counts and exact tests before rendering F1–F5.
+     Keep each dev pid even when text repeats within the split (items 19 and 40).
+
+     To check judge calls privately without selecting examples by outcome, use NumPy
+     `default_rng(20261219)` to permute the first 100 dev positions once for harmful
+     and once for hard benign, in that order. Assign successive groups of three
+     harmful and one hard-benign IDs to stock ablation, M2 restoration, reverse M2,
+     random M2 restoration and uniform M2 steering. Use the same positions for Hindi
+     and English, then shuffle all 40 rows. Hide variant and label until the reader
+     records a decision. This is a small qualitative check. It gives no estimate of
+     judge accuracy in the full grid. Keep text and individual calls private.
+     See [the methods review](p09-review.md) and [the runbook](runbook.md#diagnosis-p09).
+
 ## Dec 18, 2026 — P09 timing and statistical protocol before GPU job 1
 
 150. **What was already known.** We had seen the submitted results, the dev gate

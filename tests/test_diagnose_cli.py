@@ -48,7 +48,9 @@ def test_help_puts_the_gate_swap_before_layer_approval(capsys):
     text = capsys.readouterr().out
     stages = ["lift diagnose run", "lift diagnose tables", "lift diagnose register",
               "lift diagnose pick-layer", "lift diagnose interventions --only castreq",
-              "lift diagnose pick-layer --read", "lift diagnose register --layer", "lift diagnose report"]
+              "lift diagnose pick-layer --read", "lift diagnose register --layer", "lift diagnose report",
+              "lift diagnose figures", "lift diagnose interventions --only direction",
+              "lift diagnose validate"]
     offsets = [text.index(s) for s in stages]
     assert offsets == sorted(offsets)
 
@@ -158,7 +160,8 @@ def test_read_obeys_the_layer_rule_and_waits_for_registration(recipe, monkeypatc
     assert main(["diagnose", "register", "--layer", "20"]) == 0
     register.assert_called_once_with(20, ADAPTER, replace=False)
     assert pipeline.approved_layer()["layer"] == 20
-    assert "lift sync push" in capsys.readouterr().out
+    assert ("lift sync push --only outputs/artifacts/diagnosis/offsets --only outputs/metrics/diagnosis"
+            in capsys.readouterr().out)
 
 
 @pytest.mark.parametrize("ok", [True, False])

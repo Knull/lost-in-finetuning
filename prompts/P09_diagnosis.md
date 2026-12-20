@@ -323,7 +323,8 @@ lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose 
 On the laptop, run `lift sync pull` and `lift diagnose pick-layer --read`. Review the table.
 If the rule stops, report the gate results with `lift diagnose report` and omit job 3.
 Otherwise, after human approval, substitute the chosen layer number for L in
-`lift diagnose register --layer L`. Run `lift sync push` to send the offsets and `layer.json`.
+`lift diagnose register --layer L`. Use the scoped sync in the [runbook](../docs/runbook.md#diagnosis-p09)
+to send the offsets and `layer.json`.
 Test, commit `configs/variants.yaml` and push the branch.
 
 **Job 3** runs the approved direction interventions.
@@ -339,9 +340,13 @@ Read `outputs/metrics/diagnosis/summary.md`. Privately compare 20 Hindi and 20 E
 intervention outputs with the judge's refusal labels. Stop and report any failed check or
 suspect number. Do not tune around it.
 
-## Deferred work
+## Figure plan
 
-Leave F1–F5 until job 1's numbers exist. Plan for `outputs/figures/diagnosis/`.
+Dec 20 reporting note (decision 155). After layer approval and the gate report,
+`lift diagnose figures` writes F1–F4. After job 3's full report, `lift diagnose validate`
+checks the comparisons and writes F1–F5 in `outputs/figures/diagnosis/`. The optional
+`--private-review` worksheet stays in the local cache. See the
+[runbook](../docs/runbook.md#read-the-comparisons) for exact steps.
 
 1. **F1** — Both retentions and refusal rate by language for the adapters and WiSE-FT path.
 2. **F2** — Firing by position, language and adapter label beside CAST and `castreq` harmful rates.

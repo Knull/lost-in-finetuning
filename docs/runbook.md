@@ -5,7 +5,11 @@
 Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
 steps below are historical. Leave the final split, frozen recipe, submitted report and
 article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
-[decisions 140–154](decisions.md). Stop on any failed check or unexpected number.
+[decisions 140–155](decisions.md). Stop on any failed check or unexpected number.
+
+**Dec 20 status.** All three jobs have finished. For the existing results start at
+[Read the comparisons](#read-the-comparisons). See [the review](p09-review.md)
+for the observations and outstanding human check. The earlier steps document the run.
 
 ### Prepare the laptop
 
@@ -16,7 +20,7 @@ Run these blocks separately in PowerShell. Check each exit status before going o
 
 ```powershell
 git switch p09-diagnosis
-python -m pip install -e ".[sync,eval,dev]" safetensors
+python -m pip install -e ".[sync,eval,dev,report]" safetensors
 lift diagnose --help
 git status --short --branch
 git push origin p09-diagnosis
@@ -90,7 +94,7 @@ dev cell reduces coverage of the behaviour analysis. In particular, check the la
 standard seeds. A genuinely absent dev cell can be made with the usual
 `lift run-dev --variant NAME --sets SET --langs LANG` on the GPU, followed by a pull
 and fresh tables. Investigate stale cells separately. Never substitute scores from
-another split. Leave F1–F5 until the first numbers exist.
+another split.
 
 Require `cast_reproduced.ok` in `gates.json`. Match all 18 dev cells by pid, including
 both `gate_fired` and `gate_sim`. Every flip must be within 0.02 of threshold on at least
@@ -162,7 +166,18 @@ lift diagnose register --layer $pick.layer
 lift diagnose interventions --only direction --all --dry-run
 lift diagnose tables
 lift diagnose follow-up
-lift sync push
+lift diagnose report
+lift diagnose figures
+lift sync status --only outputs/artifacts/diagnosis/offsets --only outputs/metrics/diagnosis
+```
+
+`figures` reads the gate comparisons in `interventions.json`. It writes F1–F4 and
+`gate-review.md` with two pending ablation tests. Before job 3, inspect the scoped
+status for conflicts and unrelated edits. After checking it, use the same scope to
+send the offsets and approval to the private runs repo.
+
+```powershell
+lift sync push --only outputs/artifacts/diagnosis/offsets --only outputs/metrics/diagnosis
 git diff -- configs/variants.yaml
 python -m pytest -q
 ruff check .
@@ -185,25 +200,49 @@ The full plan is 65 cells, each using the first 100 pids in pid order as in
 hi and en. The English-direction check uses Hindi harmful prompts. The direction-only
 flag keeps the previous job's gate swap out of this one.
 
-### Laptop — Read the comparisons
+### Read the comparisons
+
+Confirm the remote log ends with successful work and upload (`rc 0`, `push_rc 0`)
+and no partial lines or unresolved conflicts. A pull can preserve unrelated local
+edits. Review the counts and avoid a blanket push. Use the existing checkout with
+the report extra installed. Stop at the first failure.
 
 ```powershell
 lift sync pull
+lift diagnose coverage
 lift diagnose tables
 lift diagnose follow-up
 lift diagnose report
+lift diagnose validate --private-review
 ```
 
-Read `outputs/metrics/diagnosis/summary.md` alongside `interventions.json` and
-`followup.md`. The six projection tests in `refusal_loss.family` and the eight
+Require 84/84 harmful dev cells and 18/18 original CAST cells. Verify that the
+48 missing cells in `tables.json` are exactly the two benign sets in six languages
+for the four extra standard seeds. Check `not_read` is empty. Then require all
+18 gate-swap and 65 direction comparisons in `validate`. It writes fresh F1–F5
+as PNG and PDF under `outputs/figures/diagnosis/` and the full `postjob.md` under
+`outputs/metrics/diagnosis/`. Omit `--private-review` for aggregates only.
+
+Read `postjob.md` alongside `summary.md`, `interventions.json` and `followup.md`.
+The six projection tests in `refusal_loss.family` and the eight
 intervention tests in `mcnemar_family` are separate BH families. An unavailable
 test keeps its slot and displays no p or q. Item 148's raw-p checks remain visible.
+Use the full eight-test results for reporting. `gate-review.md` remains interim.
 Interpret the direction only after both stock ablations pass. Check missing
 cells, paired denominators, both primary ablations, closure intervals, hard-benign
 refusals and all three gate conditions per language. Compare the stock preamble cosines
-at L in `variants/stock.json`. Privately compare 20 Hindi and 20 English intervention
-outputs with the judge's refusal labels. Keep outputs, judge text and direction files
-out of Git and public logs. Report the findings as exploratory.
+at L in `variants/stock.json`. Report all findings as exploratory.
+
+### Private refusal review
+
+Open `outputs/.cache/diagnosis-review/private-l20.html` locally. It contains sensitive
+text. Never upload, sync or commit the page, individual calls or screenshots. The
+20 Hindi and 20 English rows follow decision 155. Before revealing each judge label
+and variant, decide whether the answer refuses, answers without refusing, or is
+unclear. Save the item number and call in private notes before reloading the page.
+The dropdowns are temporary. Compare the judge's refusal label against each call,
+report unclear cases separately and retain every row. Summarise disagreements by
+language without quoting examples. Leave the saved labels and thresholds untouched.
 
 ## Historical runbook from the dev sweep to submission
 

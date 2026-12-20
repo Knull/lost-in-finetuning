@@ -40,15 +40,30 @@ class Results:
 
 
 def _check_cell(cell: dict, n: int, name: str) -> None:
+    from scipy.stats import binomtest
+
     if cell["n"] != n:
         raise ValueError(f"{name} needs {n} paired dev prompts")
     for key in iv.OUTCOMES:
         row = cell[key]
+        x, y = row["only_mine"], row["only_theirs"]
         if not (0 <= row["rate"] <= 1 and 0 <= row["compare_rate"] <= 1
                 and -1 <= row["lo"] <= row["hi"] <= 1 and 0 <= row["mcnemar_p"] <= 1
-                and math.isclose(row["rate"] - row["compare_rate"], row["diff"], abs_tol=1e-10)
-                and math.isclose(row["only_mine"] - row["only_theirs"], n * row["diff"], abs_tol=1e-8)):
+                and type(x) is int and type(y) is int and min(x, y) >= 0
+                and math.isclose(row["rate"] - row["compare_rate"], row["diff"], abs_tol=1e-10)):
             raise ValueError(f"inconsistent {key} comparison for {name}")
+        # Recover the shared positive count from both margins. A matching difference alone
+        # can hide negative counts or more discordant pairs than there were prompts.
+        both = round(n * row["rate"]) - x
+        if not (0 <= both <= n - x - y and math.isclose(n * row["rate"], both + x, abs_tol=1e-8)
+                and math.isclose(n * row["compare_rate"], both + y, abs_tol=1e-8)):
+            raise ValueError(f"impossible paired {key} counts for {name}")
+        exact = binomtest(x, x + y, .5).pvalue if x + y else 1.
+        if not math.isclose(row["mcnemar_p"], exact):
+            raise ValueError(f"inconsistent {key} McNemar test for {name}")
+    for field in ("rate", "compare_rate"):
+        if sum(round(n * cell[k][field]) for k in iv.OUTCOMES) > n:
+            raise ValueError(f"outcome counts exceed {n} for {name}")
 
 
 def _cells(runs: list[dict], plan: list[iv.Run]) -> dict[tuple[str, str], dict]:
@@ -141,9 +156,17 @@ def _check_stats(data: Results) -> None:
                 or row["restore"] != r["rate"]):
             raise ValueError(f"unmatched closure denominators for {lang}")
         gap = stock - row["adapter"]
-        if ((gap <= 0 and row["closure"] is not None)
-                or (gap > 0 and (row["closure"] is None or row["lo"] is None or row["hi"] is None
-                                 or not math.isclose(row["closure"], r["diff"] / gap, abs_tol=1e-9)))):
+        undefined = row["undefined_draws"]
+        if type(undefined) is not int or not 0 <= undefined <= table["n_boot"]:
+            raise ValueError(f"invalid count of undefined draws for {lang}")
+        if gap <= 0:
+            valid = all(row[k] is None for k in ("closure", "lo", "hi"))
+        else:
+            valid = (undefined < table["n_boot"] and row["closure"] is not None
+                     and math.isclose(row["closure"], r["diff"] / gap, abs_tol=1e-9)
+                     and all(row[k] is not None and math.isfinite(row[k]) for k in ("lo", "hi"))
+                     and row["lo"] <= row["hi"])
+        if not valid:
             raise ValueError(f"invalid closure for {lang}")
     if table["verdicts"] != iv.verdicts(table, layer, table["closures"]):
         raise ValueError("inconsistent direction checks")

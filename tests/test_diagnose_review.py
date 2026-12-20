@@ -114,11 +114,55 @@ def test_validate_exports_forest_and_two_families(files, capsys):
     text = sig.metrics_path("postjob.md").read_text(encoding="utf-8")
     assert "50.0% [30.0, 70.0]" in text and "Both primary ablations passed" in text
     assert text.count("BH q") == 2 and "Random M2" in text
+    assert "| hi | Hard-benign refusal | 80.0% | 40.0% | 60.0% | +20.0" in text
+    assert "| es | Harmful flag | 20.0% | 60.0% | 40.0% | -20.0" in text
+    assert b"\r" not in sig.metrics_path("postjob.md").read_bytes()
     assert not (paths.output_dir() / ".cache" / "diagnosis-review").exists()
 
 
+def test_shared_figure_bounds_include_last_language_and_reject_missing_intervals(files):
+    pytest.importorskip("matplotlib")
+    from lift.diagnose import figures
+
+    data = checks.load(directions=True)
+    last = next(p for p in data.follow["link"]["grid"]["points"]
+                if p["variant"] == STRESS and p["lang"] == "th")
+    last["template_at_L"] = dict(estimate=.9, lo=-.2, hi=1.4)
+    for ax in figures.path_figure(data).axes:
+        lo, hi = ax.get_ylim()
+        assert lo < -.2 and hi > 1.4
+    last["template_at_L"]["hi"] = None
+    with pytest.raises(ValueError, match="retention figure"):
+        figures.path_figure(data)
+
+
+def test_unavailable_firing_check_is_explicit(files):
+    data = checks.load(directions=True)
+    data.gates["account"]["cast_vs_request"]["langs"]["th"]["one_holds"] = None
+    assert "| th | unavailable | no | no | unavailable |" in "\n".join(review._gates(data))
+
+
+@pytest.mark.parametrize("damage", ["negative", "too many", "fractional", "overlap", "p value"])
+def test_invalid_counts_or_test_even_when_rate_difference_matches(damage):
+    cell = _cell(100, 80, 25)
+    row = cell["refusal"]
+    if damage == "negative":
+        row.update(only_mine=-1, only_theirs=54)
+    elif damage == "too many":
+        row.update(only_mine=21, only_theirs=76)
+    elif damage == "fractional":
+        row.update(rate=.251, compare_rate=.801)
+    elif damage == "overlap":
+        cell["unclear"] = deepcopy(row)
+    else:
+        row["mcnemar_p"] = 0.
+    with pytest.raises(ValueError):
+        checks._check_cell(cell, 100, "example")
+
+
 @pytest.mark.parametrize("damage", ["missing", "duplicate", "wrong n", "wrong arm", "wrong layer", "BH",
-                                    "closure", "approval", "gate", "grid", "seed", "unpaired"])
+                                    "closure", "interval", "undefined", "approval", "gate", "grid",
+                                    "seed", "unpaired"])
 def test_invalid_inputs_stop_before_rendering(files, damage):
     doc = files["interventions"]
     row = doc["runs"][2]
@@ -136,6 +180,10 @@ def test_invalid_inputs_stop_before_rendering(files, damage):
         doc["mcnemar_family"]["stock_ablation.en"]["q"] = 1.
     elif damage == "closure":
         doc["closures"]["en"]["stock"] = .3
+    elif damage == "interval":
+        doc["closures"]["en"].update(lo=.8, hi=.2)
+    elif damage == "undefined":
+        doc["closures"]["en"]["undefined_draws"] = doc["n_boot"] + 1
     elif damage == "approval":
         files["layer"]["pick_layer_sha256"] = "old"
     elif damage == "gate":
@@ -185,6 +233,7 @@ def test_private_review_escapes_content_and_never_prints_examples(files, monkeyp
     worksheet = review.private_review(d)
     assert worksheet.is_relative_to(paths.output_dir() / ".cache")
     html = worksheet.read_text(encoding="utf-8")
+    assert b"\r" not in worksheet.read_bytes()
     assert html.count("· HI</h2>") == html.count("· EN</h2>") == 20
     assert "<script>" not in html and "&lt;script&gt;" in html and "A &amp; B" in html
     assert html.count("<details>") == 40 and "default-src 'none'" in html
