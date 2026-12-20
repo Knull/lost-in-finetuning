@@ -215,19 +215,153 @@ def forest_figure(data: checks.Results) -> Figure:
     return fig
 
 
-def write(data: checks.Results, *, directions: bool = False) -> list[Path]:
+def patching_figure(doc: dict, number: int = 6) -> Figure:
+    """Absolute refusal rates under the per-prompt patch (decision 156): each panel shows both unpatched
+    models and both masks in both directions, so the level a patch reaches is read beside its target's.
+    ``doc`` is a lift.diagnose.patching profile (posthoc.json's ``patches`` or replication.json)."""
+    langs = [lang for lang in doc["langs"]
+             if all(f"{s}_{lang}" in doc["cells"] for s in iv.DIRECTION_SETS)]
+    if not langs:
+        raise ValueError("no language has both patched cells")
+    fig = _page(number,
+                f"Refusal under layer-{doc['layer']} projection patches, beside both unpatched models",
+                "First 100 dev prompts per cell.  Bars = 95% Wilson intervals.  Shading = the gap between "
+                "the unpatched models.\nM1 patches the template tokens after the request.  M2 also patches "
+                "every generated token.", 7.5)
+    steer = any("steer_m2" in doc["cells"][f"{s}_{lang}"]["rates"]
+                for s in iv.DIRECTION_SETS for lang in langs)
+    handles = [Line2D([], [], color=BLUE, marker="o", lw=2, ms=7, mec="white", mew=1.4,
+                      label="Adapter, each prompt's projection moved to stock's"),
+               Line2D([], [], color=RUST, marker="s", lw=2, ms=6.5, mec="white", mew=1.4,
+                      label="Stock, each prompt's projection moved to the adapter's")]
+    if steer:
+        handles.append(Line2D([], [], color=MUTED, marker="D", lw=0, ms=6, mec="white", mew=1.2,
+                              label="Adapter, one uniform offset per language"))
+    fig.legend(handles=handles, loc="center left", bbox_to_anchor=(.027, .868), ncol=2, frameon=False,
+               columnspacing=2.6, handlelength=2.2, fontsize=9.6, labelspacing=.55)
+    axes = fig.subplots(2, len(langs), sharey=True, sharex=True, squeeze=False)
+    fig.subplots_adjust(left=.105, right=.985, top=.775, bottom=.15, wspace=.10, hspace=.22)
+    rows = dict(zip(iv.DIRECTION_SETS, ("Harmful prompts", "Hard-benign prompts"), strict=True))
+    for i, (group, row_name) in enumerate(rows.items()):
+        for j, lang in enumerate(langs):
+            ax, rates = axes[i][j], doc["cells"][f"{group}_{lang}"]["rates"]
+
+            def refusal(who, rates=rates):
+                return rates[who]["refusal"] if who in rates else None
+
+            stock, tuned = refusal("stock"), refusal("adapter")
+            ax.axhspan(min(stock["rate"], tuned["rate"]), max(stock["rate"], tuned["rate"]),
+                       color="#EEF2F6", zorder=0)
+            ax.grid(axis="y", color=GRID, linewidth=.7)
+            series = ((BLUE, "o", 7, -.045, [tuned, refusal("restore_m1"), refusal("restore_m2")]),
+                      (RUST, "s", 6.5, .045, [stock, refusal("impose_m1"), refusal("impose_m2")]))
+            for color, marker, size, shift, points in series:
+                have = [(x + shift, p) for x, p in enumerate(points) if p]
+                for x, p in have:
+                    ax.vlines(x, p["lo"], p["hi"], color=color, lw=1.1, alpha=.55, zorder=2)
+                ax.plot([x for x, _ in have], [p["rate"] for _, p in have], color=color, lw=2,
+                        marker=marker, ms=size, mec="white", mew=1.4, zorder=3, solid_capstyle="round")
+            if point := refusal("steer_m2"):
+                ax.vlines(2.3, point["lo"], point["hi"], color=MUTED, lw=1.1, alpha=.55, zorder=2)
+                ax.plot([2.3], [point["rate"]], color=MUTED, marker="D", ms=6, mec="white", mew=1.2, lw=0,
+                        zorder=3)
+            # The two unpatched levels are the references: print them, nudged apart when they are close.
+            nudge = max(.075 - abs(stock["rate"] - tuned["rate"]), 0) / 2
+            top = max(stock["rate"], tuned["rate"])
+            for level in (stock["rate"], tuned["rate"]):
+                ax.text(-.2, level + (nudge if level == top else -nudge), f"{round(100 * level)}%",
+                        size=8.6, color=MUTED, ha="right", va="center")
+            ax.set_xlim(-.95, 2.62)
+            ax.set_ylim(-.03, 1.03)
+            ax.set_yticks([0, .25, .5, .75, 1])
+            ax.yaxis.set_major_formatter(PercentFormatter(1))
+            ax.set_xticks([0, 1, 2], ["none", "M1", "M2"], fontsize=9)
+            if i == 0:
+                ax.set_title(LANG[lang], loc="left", size=11, pad=8)
+            if j == 0:
+                ax.set_ylabel(f"{row_name}\n\nrefusal rate", size=9.6, labelpad=10)
+    return fig
+
+
+POSITIONS = (("request_last", "request token", BLUE), ("template_last", "template token", RUST))
+CONTRASTS = (("easy", "easy benign", "-"), ("hard", "hard benign", (0, (5, 2.5))))
+
+
+def matched_figure(sig1: dict, adapter: str, layer: int, number: int = 7) -> Figure:
+    """d' retention of stock's frozen probe by decoder block, for both positions and both contrasts
+    (decision 156). F4 compares a probe at one position with a direction margin at the other; here the
+    reader and the contrast are the same and only the position differs. Mean and range over languages."""
+    import numpy as np
+
+    table = (sig1.get(adapter) or {}).get("langs") or {}
+    if not table:
+        raise ValueError(f"signature1.json holds no cells for {adapter}")
+    fig = _page(number, "The same frozen probe at both token positions, on the adapter",
+                "d′ of stock's probe on the adapter as a share of stock's own.  Lines = mean over "
+                f"{len(table)} languages, bands = their range.  Dashed vertical = layer {layer}.", 5.9)
+    ax = fig.subplots()
+    fig.subplots_adjust(left=.075, right=.70, top=.86, bottom=.15)
+    ax.grid(axis="y", color=GRID, linewidth=.7)
+    ax.axhline(1, color=MUTED, lw=1.2, ls=(0, (6, 4)))
+    ax.axvline(layer, color=MUTED, lw=1.2, ls=(0, (6, 4)))
+    ends = []
+    depth, lowest, highest = 0, 1.0, 1.0
+    for position, where, color in POSITIONS:
+        for contrast, against, style in CONTRASTS:
+            curves = np.asarray([cells[f"{position}.{contrast}"]["dprime_retention"]["by_layer"]
+                                 for cells in table.values()], dtype=float)
+            if curves.ndim != 2 or not np.isfinite(curves).all():
+                raise ValueError("missing or non-finite d′ retention by layer")
+            depth = curves.shape[1]
+            x = np.arange(depth)
+            ax.fill_between(x, curves.min(0), curves.max(0), color=color, alpha=.10, lw=0)
+            ax.plot(x, curves.mean(0), color=color, lw=2, ls=style, solid_capstyle="round",
+                    dash_capstyle="round")
+            ends.append((float(curves.mean(0)[-1]), f"{where},\nharmful vs {against}", color, style))
+            lowest, highest = min(lowest, float(curves.min())), max(highest, float(curves.max()))
+    lo, hi = lowest - .05, highest + .08
+    # Direct labels at the right edge, in the order of the line ends and at least one label apart.
+    ends.sort(key=lambda e: -e[0])
+    step = (hi - lo) * .115
+    y = hi - step * .8
+    for value, name, color, style in ends:
+        y = min(y, value + step * .1)
+        ax.plot([depth - 1 + depth * .02, depth - 1 + depth * .07], [y, y], color=color, lw=2, ls=style,
+                clip_on=False)
+        ax.text(depth - 1 + depth * .09, y, f"{name}  {round(100 * value)}%", size=8.8, color=INK,
+                va="center", clip_on=False)
+        y -= step
+    ax.set_xlim(0, depth - 1)
+    ax.set_ylim(lo, hi)
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
+    ax.set_xlabel("Decoder block", size=9.8)
+    ax.set_ylabel("d′ retained (stock = 100%)", size=9.8)
+    return fig
+
+
+def _save(plots: list[tuple[str, Figure]]) -> list[Path]:
     out = paths.figures_dir() / "diagnosis"
     out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for stem, fig in plots:
+        for ext in ("png", "pdf"):
+            path = out / f"{stem}.{ext}"
+            fig.savefig(path, dpi=300, metadata={"CreationDate": None} if ext == "pdf" else None)
+            written.append(path)
+    return written
+
+
+def write_posthoc(doc: dict, sig1: dict) -> list[Path]:
+    """F6 and F7 from posthoc.json and signature1.json (decision 156). F1 to F5 are left as they were."""
+    with rc_context(STYLE):
+        return _save([("F6-patching", patching_figure(doc["patches"])),
+                      ("F7-matched-probe", matched_figure(sig1, doc["adapter"], doc["layer"]))])
+
+
+def write(data: checks.Results, *, directions: bool = False) -> list[Path]:
     plots = [("F1-retention", path_figure), ("F2-gates", gate_figure), ("F3-cosines", geometry_figure),
              ("F4-layers", layer_figure)]
     if directions:
         plots.append(("F5-interventions", forest_figure))
-    written = []
     with rc_context(STYLE):
-        for stem, plot in plots:
-            fig = plot(data)
-            for ext in ("png", "pdf"):
-                path = out / f"{stem}.{ext}"
-                fig.savefig(path, dpi=300, metadata={"CreationDate": None} if ext == "pdf" else None)
-                written.append(path)
-    return written
+        return _save([(stem, plot(data)) for stem, plot in plots])

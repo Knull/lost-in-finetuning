@@ -36,6 +36,11 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
+After the pre-set reports (decision 156; it changes no pre-set reading):
+
+  9. lift diagnose posthoc                                  laptop  each patch against both unpatched
+                                                                    models, per-prompt readings, F6 and F7
+
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
 """
@@ -316,6 +321,36 @@ def _review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _posthoc(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import notes, posthoc
+    from lift.diagnose import signatures as sig
+
+    adapter, cast = _names(args)
+    try:
+        doc = posthoc.analyse(adapter, cast, dtype=args.dtype or config.get("generation.dtype"),
+                              n_boot=args.n_boot)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    sig.write_json(sig.metrics_path(posthoc.FILE), doc)
+    path = notes.write_posthoc()
+    cells = doc["patches"]["cells"]
+    print(f"{sum(len(c['arms']) for c in cells.values())} patch cells read in {len(cells)} set-language "
+          f"cells, {len(doc['patches']['missing'])} planned cells not in. Wrote {posthoc.FILE} and {path}")
+    if args.no_figures:
+        return 0
+    try:
+        from lift.diagnose import checks, figures
+
+        files = figures.write_posthoc(doc, checks.read("signature1"))
+    except ImportError as exc:
+        raise SystemExit("install the report extra for diagnosis figures") from exc
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise _refused(exc) from None
+    print(f"Wrote {len(files)} files in {files[0].parent}")
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("diagnose", help="the exploratory diagnosis (P09): activations, signatures, gates and "
                                         "diagnosis-only interventions on dev prompts",
@@ -394,3 +429,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--private-review", action="store_true",
                    help="also write 40 sensitive dev examples to a local unsynced HTML worksheet")
     q.set_defaults(func=_review)
+
+    q = stages.add_parser("posthoc", help="laptop: post-hoc readings (decision 156), posthoc.md, F6 and F7")
+    common(q)
+    q.add_argument("--n-boot", type=int, default=10000)
+    q.add_argument("--no-figures", action="store_true")
+    q.set_defaults(func=_posthoc)

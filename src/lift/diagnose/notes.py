@@ -1,0 +1,278 @@
+"""posthoc.md (P09, decision 156): tables of counts, rates and intervals read
+from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from lift.diagnose import interventions as iv
+from lift.diagnose import signatures as sig
+from lift.diagnose.report import _num, _pct, _pp, _table
+from lift.schemas import LANGS
+
+SET_NAME = {"harmful": "harmful", "hard_benign": "hard benign"}
+POSTHOC = ("Post hoc (decision 156): written on Dec 20 after every P09 result had been read. Nothing below "
+           "is a pre-set reading, no test joins decision 153's families, and the intervals are descriptive. "
+           "Dev prompts only, judge labels throughout, one stress adapter and one seed.")
+
+
+def _load(name: str) -> Any:
+    return json.loads(sig.metrics_path(name).read_text(encoding="utf-8"))
+
+
+def _write(name: str, lines: list[str]) -> Path:
+    path = sig.metrics_path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def _est(row: Mapping[str, Any] | None, fmt: Any = _pct) -> str:
+    if not row or row.get("estimate") is None:
+        return "-"
+    if row.get("lo") is None:
+        return fmt(row["estimate"])
+    return f"{fmt(row['estimate'])} [{fmt(row['lo'])}, {fmt(row['hi'])}]"
+
+
+def _auc(row: Mapping[str, Any] | None) -> str:
+    return _est(row, lambda x: _num(x, 3))
+
+
+def _diff(row: Mapping[str, Any] | None) -> str:
+    if not row or row.get("diff") is None:
+        return "-"
+    return f"{_pp(row['diff'])} [{_pp(row['lo'])}, {_pp(row['hi'])}]"
+
+
+def _cells(doc: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, Any]]]:
+    return [(s, lang, doc["cells"][f"{s}_{lang}"]) for s in iv.DIRECTION_SETS for lang in doc["langs"]
+            if f"{s}_{lang}" in doc["cells"]]
+
+
+def _refusal(cell: Mapping[str, Any], who: str) -> str:
+    row = (cell["rates"].get(who) or {}).get("refusal")
+    return "-" if not row else _pct(row["rate"])
+
+
+def _against(cell: Mapping[str, Any], arm: str, side: str) -> str:
+    row = (cell["arms"].get(arm) or {}).get(side)
+    return "-" if not row else _diff(row["refusal"])
+
+
+def _levels(doc: Mapping[str, Any]) -> list[str]:
+    forward = [a for a in ("restore_m1", "restore_m2", "steer_m2") if a in doc["variants"]]
+    names = {"restore_m1": "Restore M1", "restore_m2": "Restore M2", "steer_m2": "Uniform M2",
+             "impose_m1": "Impose M1", "impose_m2": "Impose M2"}
+    rows = []
+    for s, lang, cell in _cells(doc):
+        row = [SET_NAME[s], lang, _refusal(cell, "stock"), _refusal(cell, "adapter")]
+        for arm in forward:
+            row += [_refusal(cell, arm), _against(cell, arm, "vs_target")]
+        rows.append(row)
+    head = ["Set", "Lang", "Stock", "Adapter"]
+    for arm in forward:
+        head += [names[arm], "minus stock"]
+    lines = ["Refusal rate on the first 100 dev prompts. \"Minus stock\" is the patched adapter against "
+             "stock on the same prompts, in points, with a paired 95% interval: near zero means the patch "
+             "put the adapter where stock is.", "", *_table(head, rows)]
+    rows = [[SET_NAME[s], lang, _refusal(cell, "stock"), _refusal(cell, "adapter"),
+             _refusal(cell, "impose_m1"), _against(cell, "impose_m1", "vs_target"),
+             _refusal(cell, "impose_m2"), _against(cell, "impose_m2", "vs_target")]
+            for s, lang, cell in _cells(doc)]
+    return [*lines, "The reverse patch on stock. \"Minus adapter\" is patched stock against the adapter.", "",
+            *_table(["Set", "Lang", "Stock", "Adapter", "Impose M1", "minus adapter", "Impose M2",
+                     "minus adapter"], rows)]
+
+
+def _closure(row: Mapping[str, Any] | None) -> str:
+    if not row or row.get("closure") is None:
+        return "undefined"
+    text = f"{_pct(row['closure'])} [{_pct(row['lo'])}, {_pct(row['hi'])}]"
+    return text + (f" ({row['undefined_draws']} undefined draws)" if row["undefined_draws"] else "")
+
+
+def _closures(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for lang in doc["langs"]:
+        cell = doc["cells"].get(f"harmful_{lang}")
+        if not cell:
+            continue
+        cl = cell.get("closure") or {}
+        gap = next((v["gap"] for m in cl.values() for v in m.values()), None)
+        rows.append([lang, _pp(gap), *(_closure((cl.get(mask) or {}).get(way))
+                                        for way in ("forward", "reverse") for mask in ("m1", "m2"))])
+    check = doc.get("reproduces_preset_closure")
+    note = (" It reproduces interventions.json." if check else "")
+    return ["Closure on harmful prompts. Forward is (restore - adapter) and reverse is (stock - impose), "
+            "both over the same stock minus adapter gap on the same 100 prompts. 100% lands on the other "
+            "model's rate; above it overshoots. Forward under M2 is decision 148's closure." + note, "",
+            *_table(["Lang", "Gap (points)", "Forward M1", "Forward M2", "Reverse M1", "Reverse M2"], rows)]
+
+
+def _count(row: Mapping[str, Any], key: str) -> str:
+    cell = row["by_class"][key]
+    return f"{cell['arm_refuses']}/{cell['n']}"
+
+
+def _agreement(doc: Mapping[str, Any]) -> list[str]:
+    names = {"restore_m1": "Restore M1", "restore_m2": "Restore M2", "steer_m2": "Uniform M2",
+             "random_m2": "Random M2", "impose_m1": "Impose M1", "impose_m2": "Impose M2"}
+    rows = []
+    for s, lang, cell in _cells(doc):
+        for arm, name in names.items():
+            got = (cell["arms"].get(arm) or {}).get("agreement")
+            if not got:
+                continue
+            rows.append([SET_NAME[s], lang, name, _est(got["start_agree"]), _est(got["agree"]),
+                         _num(got["kappa"]), _est(got["moved"]), _est(got["disturbed"]),
+                         _count(got, "target_refuses_start_does_not"), _count(got, "neither_refuses")])
+    lines = ["Per prompt, does the patched model refuse the prompts its target refuses? The target is stock "
+             "for patches on the adapter and the adapter for patches on stock. \"Before\" is how often the "
+             "unpatched model already agreed with the target. \"Moved\": of the prompts the two unpatched "
+             "models decide differently, the share the patch brings to the target's decision. "
+             "\"Disturbed\": of the prompts they decide alike, the share the patch changes. The last two "
+             "columns count the patched model's refusals among prompts only the target refuses and among "
+             "prompts neither refuses.", "",
+             *_table(["Set", "Lang", "Arm", "Before", "Agreement", "kappa", "Moved", "Disturbed",
+                      "Only target refuses", "Neither refuses"], rows)]
+    rows = []
+    for s, lang, cell in _cells(doc):
+        for arm, got in (cell.get("restore_vs_steer") or {}).items():
+            rows.append([SET_NAME[s], lang, names[arm], _diff(got), f"{got['mcnemar_p']:.3g}"])
+    if rows:
+        lines += ["Agreement with stock of the per-prompt patch minus that of the uniform offset, same "
+                  "prompts (points, paired interval, exact McNemar p; descriptive).", "",
+                  *_table(["Set", "Lang", "Arm", "Minus uniform", "p"], rows)]
+    return lines
+
+
+def patch_sections(doc: Mapping[str, Any]) -> list[str]:
+    lines = ["## Where each patch leaves the model", "", *_levels(doc),
+             "## Closure in both directions", "", *_closures(doc),
+             "## Do the patched refusals fall on the target's prompts?", "", *_agreement(doc)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).",
+                  ""]
+    return lines
+
+
+def _level(doc: Mapping[str, Any]) -> list[str]:
+    own, loss, curve = [], [], []
+    for lang in LANGS:
+        row = doc["langs"].get(lang) or {}
+        if "own_refusal" not in row:
+            continue
+        o = row["own_refusal"]
+        own.append([lang, *(_auc(o[s][who]) for s in ("harmful", "hard_benign")
+                            for who in ("stock", "adapter"))])
+        lr = row["lost_refusal"]
+        au, df = lr.get("auroc") or {}, lr.get("differences") or {}
+        loss.append([lang, f"{lr['lost']}/{lr['stock_refused']}", _auc(au.get("change")),
+                     _auc(au.get("adapter_level")), _auc(au.get("stock_level")),
+                     _auc(au.get("lower_similarity")), _auc(df.get("adapter_level_minus_change")),
+                     _auc(df.get("adapter_level_minus_lower_similarity"))])
+        st = row["standardised"]
+        curve.append([lang, _pct(st["stock"]), _pct(st["adapter"]), _est(st["adapter_under_stock_curve"]),
+                      _est(st["adapter_observed_minus_predicted"], _pp),
+                      _pct(st["adapter_below_stock_range"]),
+                      _est(st["stock_under_adapter_curve"]), _pct(st["stock_above_adapter_range"])])
+    check = doc.get("reproduces_preset_auroc")
+    note = ("The change column reproduces followup.json's pre-set AUROC and interval." if check
+            else "The pre-set AUROC in followup.json was not available for the check.")
+    return ["## Does the projection rank refusals within a model?", "",
+            f"AUROC of each model's own projection on stock's pooled direction at layer {doc['layer']} for "
+            "its own refusals, all dev prompts of the set. 0.5 is chance.", "",
+            *_table(["Lang", "Stock, harmful", "Adapter, harmful", "Stock, hard benign",
+                     "Adapter, hard benign"], own),
+            "## Which stock refusals were lost: change against level", "",
+            "Among prompts stock refuses, AUROC for the adapter not refusing. Decision 152's score is the "
+            "change in projection (stock minus adapter). The level scores are the adapter's own projection "
+            "and stock's own, lower meaning more at risk. " + note, "",
+            *_table(["Lang", "Lost", "Change (pre-set)", "Adapter's level", "Stock's level",
+                     "-CAST similarity", "Level minus change", "Level minus similarity"], loss),
+            "## The projection shift read through the other model's curve", "",
+            "A monotone curve from projection to refusal is fitted on one model's harmful dev prompts and "
+            "applied to the other model's projections. If the shift in projection were the whole account, "
+            "predicted and observed would agree. \"Below range\" is the share of the adapter's prompts "
+            "under stock's lowest projection, where the curve is held flat: the prediction leans on that "
+            "extrapolation.", "",
+            *_table(["Lang", "Stock", "Adapter", "Adapter's projections, stock's curve",
+                     "Observed minus predicted", "Below range", "Stock's projections, adapter's curve",
+                     "Above range"], curve)]
+
+
+def _fires(row: Mapping[str, float]) -> str:
+    return " / ".join(_pct(row[s]) for s in ("harmful", "hard_benign", "easy_benign"))
+
+
+def _gates(doc: Mapping[str, Any], coverage: Mapping[str, Any]) -> list[str]:
+    lines = ["## Gates: separability against calibration", "",
+             "Per language: the AUROC of the gate's similarity for harmful against benign dev prompts (no "
+             "threshold involved), stock's frozen probe AUROC at the same layer and position, and how often "
+             "the gate fires on harmful / hard-benign / easy-benign prompts at its one global threshold and "
+             "at a threshold fitted on that language's fit prompts (balanced accuracy). A readout: no "
+             "answer was generated with a recalibrated gate.", ""]
+    for who in ("adapter", "stock"):
+        rows = []
+        for name, gate in (doc.get(who) or {}).items():
+            for lang in LANGS:
+                c = gate["langs"].get(lang)
+                if not c or "auroc_hard" not in c:
+                    continue
+                rows.append([name, lang, _auc(c["auroc_hard"]), _auc(c["auroc_easy"]),
+                             _num(c.get("probe_auroc_hard"), 3), _fires(c["fires"]),
+                             _fires(c["own_threshold"]["fires"])])
+        lines += [f"**Read on {'the adapter' if who == 'adapter' else 'stock'}.**", "",
+                  *_table(["Gate", "Lang", "AUROC vs hard benign", "AUROC vs easy benign",
+                           "Probe AUROC (hard)", "Fires, global threshold", "Fires, own threshold"], rows)]
+    rows = []
+    names = sorted(coverage.get("gates") or {})
+    for lang in LANGS:
+        row = (coverage.get("langs") or {}).get(lang)
+        if not row:
+            continue
+        cells = [f"{_pct(row[n]['stock'])} to {_pct(row[n]['adapter'])} ({_diff(row[n])})" for n in names]
+        rows.append([lang, *cells, _diff(row.get("template_loss_minus_request_loss"))])
+    return [*lines, "## Stock-fitted gates on stock and on the adapter", "",
+            "Share of harmful dev prompts each stock-fitted gate fires on, read on stock and then on the "
+            "adapter over the same prompts (paired change in points). The last column is the template "
+            "gate's loss minus the request gate's.", "",
+            *_table(["Lang", *names, "Template loss minus request loss"], rows)]
+
+
+def _matched(doc: Mapping[str, Any], layer: int) -> list[str]:
+    order = ("request_last.hard", "request_last.easy", "template_last.hard", "template_last.easy")
+    lines = ["## One reader at both positions", "",
+             "d' of stock's frozen probe on each adapter as a share of stock's own, for both positions and "
+             "both contrasts (hard = harmful against hard-benign prompts, easy = against easy-benign). "
+             "Signature 1's intervals.", ""]
+    for at, title in (("deep", "Median over the deep layers"), (str(layer), f"Layer {layer}")):
+        rows = []
+        for name, langs in doc.items():
+            for lang in LANGS:
+                cells = langs.get(lang)
+                if not cells:
+                    continue
+                row = [name, lang]
+                for where in order:
+                    got = (cells.get(where) or {}).get(at) or {}
+                    ci = got.get("interval")
+                    row.append("-" if got.get("estimate") is None else
+                               _num(got["estimate"]) + (f" [{_num(ci[0])}, {_num(ci[1])}]" if ci else ""))
+                rows.append(row)
+        lines += [f"**{title}.**", "", *_table(["Variant", "Lang", *order], rows)]
+    return lines
+
+
+def write_posthoc() -> Path:
+    doc = _load("posthoc.json")
+    lines = [f"# P09 post-hoc readings at layer {doc['layer']}", "", POSTHOC, "",
+             f"Adapter `{doc['adapter']}`, CAST `{doc['cast']}`, {doc['dtype']}.", "",
+             *patch_sections(doc["patches"]), *_level(doc["level"]),
+             *_gates(doc["gates"], doc["coverage"]), *_matched(doc["matched"], doc["layer"])]
+    return _write("posthoc.md", lines)
