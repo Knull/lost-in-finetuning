@@ -274,9 +274,12 @@ def ablate_name(layer: int, adapter: str | None, scope: str = "pooled") -> str:
     return f"{tag}-l{int(layer)}-{on(adapter)}"
 
 
-def offset_name(kind: str, layer: int, mask: str, adapter: str | None, scope: str = "pooled") -> str:
+def offset_name(kind: str, layer: int, mask: str, adapter: str | None, scope: str = "pooled",
+                toward: str | None = None) -> str:
+    """``toward`` names the other model of the pair when the variant's own name cannot: stock imposed
+    toward a second adapter (lift.diagnose.replication). The first adapter's names carry no suffix."""
     tag = kind if scope == "pooled" else f"{kind}{'rand' if scope == RANDOM else scope}"
-    return f"{tag}-l{int(layer)}-{mask}-{on(adapter)}"
+    return f"{tag}-l{int(layer)}-{mask}-{on(adapter)}" + (f"-toward-{toward}" if toward else "")
 
 
 def castreq_name(strength: float, adapter: str) -> str:
@@ -302,14 +305,16 @@ def ablate_spec(layer: int, adapter: str | None, fit_sha: str, scope: str = "poo
 
 
 def offset_spec(kind: str, layer: int, mask: str, adapter: str | None, fit_sha: str, offsets_stem: str,
-                offsets_sha: str, scope: str = "pooled") -> VariantSpec:
+                offsets_sha: str, scope: str = "pooled", toward: str | None = None) -> VariantSpec:
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
+    if toward is not None and adapter is not None:
+        raise ValueError("toward names the other adapter of a variant that runs on stock")
     seed, artifacts = _adapter_fields(adapter)
     params: dict[str, Any] = {"layer": int(layer), "scope": scope, "mask": mask, "offsets": offsets_stem}
     if scope == RANDOM:
         params["seed"] = RANDOM_SEED
-    return VariantSpec(name=offset_name(kind, layer, mask, adapter, scope), method="diag_offset",
+    return VariantSpec(name=offset_name(kind, layer, mask, adapter, scope, toward), method="diag_offset",
                        adapter=adapter, seed=seed, params=params,
                        artifacts={**artifacts, "fit": fit_sha, "offsets": offsets_sha})
 
