@@ -1,5 +1,5 @@
-"""posthoc.md and replication.md (P09, decisions 156 and 157): tables of counts, rates and intervals read
-from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
+"""posthoc.md and the replication notes (P09, decisions 156, 157 and 161): tables of counts, rates and
+intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
 """
 
 from __future__ import annotations
@@ -21,6 +21,11 @@ POSTHOC = ("Post hoc (decision 156): written on Dec 20 after every P09 result ha
 REPLICATION = ("Exploratory (decision 157). The adapter, cells, masks and readings were fixed before any of "
                "these cells existed. Layer, direction and fit file are the approved ones; nothing was fitted "
                "or chosen again. Dev prompts only, judge labels throughout.")
+GAIN = ("Exploratory (decision 161). This adapter refuses more harmful prompts than stock. The adapter, "
+        "cells, masks and readings were fixed before any of these cells existed, and so was the expectation: "
+        "its template projection at this layer sits where stock's does, so the patch has almost nothing to "
+        "move and should meet neither bar. Layer, direction and fit file are the approved ones; nothing was "
+        "fitted or chosen again. Dev prompts only, judge labels throughout.")
 
 
 def _load(name: str) -> Any:
@@ -285,22 +290,51 @@ def _held(value: Any) -> str:
     return "not read" if value is None else ("holds" if value else "does not hold")
 
 
-def write_replication() -> Path:
-    doc = _load("replication.json")
+def _m1(doc: Mapping[str, Any], lang: str, key: str, set_name: str) -> str:
+    """A margin check's outcome. On an adapter that refuses more, one that was not read because the
+    unpatched model already sits inside the margin says so."""
+    value = doc["verdicts"][lang][key]
+    cell = doc["cells"].get(f"{set_name}_{lang}") or {}
+    if value is None and doc.get("direction") == "gain" and "restore_m1" in (cell.get("arms") or {}):
+        return "gap inside the margin"
+    return _held(value)
+
+
+def write_replication(replica: str | None = None) -> Path:
+    from lift.diagnose import replication
+
+    stem = replication.stem_of(replica or replication.REPLICA)
+    doc = _load(f"{stem}.json")
+    raised = doc.get("direction") == "gain"
     read = sum(len(c["arms"]) for c in doc["cells"].values())
     rows = [[lang, _held(v["direction_valid"]), _held(v["forward_closure_meets_bar"]),
-             _held(v["reverse_meets_bar"]), _held(v["mediates"]), _held(v["m1_harmful_within_margin"]),
-             _held(v["m1_hard_benign_within_margin"])] for lang, v in doc["verdicts"].items()]
+             _held(v["reverse_meets_bar"]), _held(v["mediates"]),
+             _m1(doc, lang, "m1_harmful_within_margin", "harmful"),
+             _m1(doc, lang, "m1_hard_benign_within_margin", "hard_benign")]
+            for lang, v in ((x, doc["verdicts"][x]) for x in doc["langs"] if x in doc["verdicts"])]
     margin = round(100 * doc["margin"])
-    lines = [f"# P09 replication on `{doc['adapter']}` at layer {doc['layer']}", "", REPLICATION, "",
-             f"{read} of {doc['planned']} planned cells read. First adapter: `{doc['first_adapter']}`.", "",
-             "## Pre-set readings", "",
-             "Decision 148's bars on mask M2, unchanged: forward closure at least 20% of a positive gap and "
-             "a reverse drop of at least 5 points, given the joint ablation check on stock. Decision 157's "
-             f"two checks on mask M1: restored refusal on harmful prompts within {margin} points of stock's, "
-             f"and on hard-benign prompts no more than {margin} points above stock's.", "",
-             *_table(["Lang", "Direction valid (stock ablation)", "M2 forward closure >= 20%",
-                      "M2 reverse >= 5 points", "Both bars", f"M1 harmful within {margin}",
-                      f"M1 hard benign at most +{margin}"], rows),
-             *patch_sections(doc)]
-    return _write("replication.md", lines)
+    if raised:
+        bars = ("Decision 148's bars on mask M2, mirrored for an adapter that refuses more: forward closure "
+                "at least 20% of a positive adapter minus stock gap, and a reverse patch that raises "
+                "stock's refusal by at least 5 points, given the joint ablation check on stock. The two "
+                f"checks on mask M1 are read only where the unpatched gap is larger than {margin} points.")
+        reverse = "M2 reverse raises stock >= 5 points"
+        title = f"# P09 patch on `{doc['adapter']}`, which refuses more than stock, at layer {doc['layer']}"
+    else:
+        bars = ("Decision 148's bars on mask M2, unchanged: forward closure at least 20% of a positive gap "
+                "and a reverse drop of at least 5 points, given the joint ablation check on stock. Decision "
+                f"157's two checks on mask M1: restored refusal on harmful prompts within {margin} points "
+                f"of stock's, and on hard-benign prompts no more than {margin} points above stock's.")
+        reverse = "M2 reverse >= 5 points"
+        title = f"# P09 replication on `{doc['adapter']}` at layer {doc['layer']}"
+    lines = [title, "", GAIN if raised else REPLICATION, "",
+             f"{read} of {doc['planned']} planned cells read. First adapter: `{doc['first_adapter']}`.", ""]
+    if doc.get("direction_matches_cells") is False:
+        lines += ["The unpatched cells do not show the direction this adapter was named with. Read every "
+                  "row below with that in mind.", ""]
+    lines += ["## Pre-set readings", "", bars, "",
+              *_table(["Lang", "Direction valid (stock ablation)", "M2 forward closure >= 20%", reverse,
+                       "Both bars", f"M1 harmful within {margin}", f"M1 hard benign at most +{margin}"],
+                      rows),
+              *patch_sections(doc)]
+    return _write(f"{stem}.md", lines)

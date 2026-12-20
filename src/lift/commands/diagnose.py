@@ -36,7 +36,7 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decisions 156 to 158; none of it changes a pre-set reading):
+After the pre-set reports (decisions 156 to 158 and 161; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
@@ -46,6 +46,8 @@ After the pre-set reports (decisions 156 to 158; none of it changes a pre-set re
                                                                     commit and push
      lift diagnose replicate --all                          GPU   both masks, both directions
      lift diagnose replicate --read                         laptop  replication.json and .md, F8
+     ... --replica adapter-aya-std-s1                       the same three steps on the adapter that
+                                                                    refuses more than stock (decision 161)
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -398,9 +400,10 @@ def _read_replication(replica: str, adapter: str, args: argparse.Namespace) -> i
     from lift.diagnose import notes, replication
 
     doc = replication.read(replica, adapter, dtype=args.dtype, n_boot=args.n_boot)
-    path = notes.write_replication()
+    path = notes.write_replication(replica)
     read = sum(len(c["arms"]) for c in doc["cells"].values())
-    print(f"{read}/{doc['planned']} planned cells read; wrote {replication.FILE} and {path}")
+    file = f"{replication.stem_of(replica)}.json"
+    print(f"{read}/{doc['planned']} planned cells read; wrote {file} and {path}")
     for lang, row in doc["verdicts"].items():
         print(f"{lang}: " + ", ".join(f"{k} {v}" for k, v in row.items()))
     try:
@@ -413,7 +416,7 @@ def _read_replication(replica: str, adapter: str, args: argparse.Namespace) -> i
     except ValueError as exc:
         print(f"no figure yet: {exc}")
     if doc["missing"]:
-        print(f"{len(doc['missing'])} planned cells are not in yet ({replication.FILE} lists each with why)",
+        print(f"{len(doc['missing'])} planned cells are not in yet ({file} lists each with why)",
               file=sys.stderr)
         return 1
     return 0
@@ -537,9 +540,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.set_defaults(func=_human_check)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
-                                            "(decision 157); --register and --read on the laptop")
+                                            "(decisions 157 and 161); --register and --read on the laptop")
     common(q, gpu=True, judge=True)
-    q.add_argument("--replica", default=None, help="default: IndicAlign standard seed 1 (decision 157)")
+    q.add_argument("--replica", default=None,
+                   help="default: IndicAlign standard seed 1 (decision 157). adapter-aya-std-s1 is the "
+                        "adapter that refuses more than stock (decision 161)")
     q.add_argument("--register", action="store_true",
                    help="laptop: write the offsets files and the configs/variants.yaml entries")
     q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")

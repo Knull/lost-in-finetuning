@@ -359,9 +359,12 @@ def write_posthoc(doc: dict, sig1: dict) -> list[Path]:
 
 
 def write_replication(doc: dict) -> list[Path]:
-    """F8: the replication's cells, drawn as F6 is (decision 157)."""
+    """F8: a second adapter's cells, drawn as F6 is (decisions 157 and 161). Decision 157's adapter keeps
+    the plain stem; another adapter's file carries its name."""
+    from lift.diagnose import replication
+
     with rc_context(STYLE):
-        return _save([("F8-replication", patching_figure(doc, 8))])
+        return _save([(f"F8-{replication.stem_of(doc['adapter'])}", patching_figure(doc, 8))])
 
 
 def write(data: checks.Results, *, directions: bool = False) -> list[Path]:

@@ -89,11 +89,15 @@ def _interval(point: float, draws: np.ndarray) -> dict[str, Any]:
 
 
 def closure(gain: tuple[Labels, Labels], stock: Labels, adapter: Labels, *, n_boot: int = 2000,
-            seed: int = 0) -> dict[str, Any]:
+            seed: int = 0, raised: bool = False) -> dict[str, Any]:
     """(gain[0] - gain[1]) / (stock - adapter) on the refusal rate over the same pids, with a bootstrap
     interval over pids. Forward: gain = (restore, adapter). Reverse: gain = (stock, impose). Undefined
     (None) when the adapter refuses no less than stock on these pids, as decision 148 has it. The draws are
-    those of ``lift.diagnose.interventions.closure``, so forward under M2 reproduces interventions.json."""
+    those of ``lift.diagnose.interventions.closure``, so forward under M2 reproduces interventions.json.
+
+    ``raised``: the adapter is one that refuses more than stock (decision 161). The ratio is the same and
+    still reads 100% when the patched model lands on the other model's rate; it is undefined when the
+    adapter refuses no more than stock on these pids."""
     up, down = gain
     pids = sorted(up)
     if any(sorted(x) != pids for x in (down, stock, adapter)):
@@ -102,7 +106,9 @@ def closure(gain: tuple[Labels, Labels], stock: Labels, adapter: Labels, *, n_bo
 
     def stat(idx: np.ndarray) -> float:
         gap = s[idx].sum() - a[idx].sum()
-        return float("nan") if gap <= 0 else float((u[idx].sum() - d[idx].sum()) / gap)
+        if (gap >= 0) if raised else (gap <= 0):
+            return float("nan")
+        return float((u[idx].sum() - d[idx].sum()) / gap)
 
     point = stat(np.arange(len(pids)))
     rng = np.random.default_rng(seed)
@@ -173,9 +179,9 @@ def _agreement_gap(one: Labels, other: Labels, target: Labels, *, n_boot: int, s
 
 
 def cell(got: Mapping[str, tuple[Labels, Labels, Labels]], *, harmful: bool, n_boot: int = 2000,
-         seed: int = 0) -> dict[str, Any]:
+         seed: int = 0, raised: bool = False) -> dict[str, Any]:
     """One cell from ``got[arm]`` = (the arm's labels, stock's, the adapter's) on the arm's pids. Every arm
-    of a cell must hold the same pids and see the same two unpatched cells."""
+    of a cell must hold the same pids and see the same two unpatched cells. ``raised``: see ``closure``."""
     arms = [a for a in (*FORWARD, *REVERSE) if a in got]
     if not arms or set(got) - set(arms):
         raise ValueError(f"a cell needs arms among {FORWARD + REVERSE}, got {sorted(got)}")
@@ -208,10 +214,10 @@ def cell(got: Mapping[str, tuple[Labels, Labels, Labels]], *, harmful: bool, n_b
             row = {}
             if f"restore_{mask}" in got:
                 row["forward"] = closure((got[f"restore_{mask}"][0], tuned), stock, tuned, n_boot=n_boot,
-                                         seed=seed)
+                                         seed=seed, raised=raised)
             if f"impose_{mask}" in got:
                 row["reverse"] = closure((stock, got[f"impose_{mask}"][0]), stock, tuned, n_boot=n_boot,
-                                         seed=seed)
+                                         seed=seed, raised=raised)
             rows[mask] = row
         out["closure"] = rows
     return out
@@ -229,9 +235,9 @@ def _labels(variant: str, adapter: str, set_name: str, lang: str, dtype: str | N
 
 def profile(layer: int, adapter: str, planned: set[tuple[str, str, str]], *, first: bool,
             dtype: str | None = None, n_boot: int = 2000, seed: int = 0,
-            read: Reader | None = None) -> dict[str, Any]:
+            read: Reader | None = None, raised: bool = False) -> dict[str, Any]:
     """Every planned cell of ``adapter``'s patch arms. A planned cell that cannot be read is listed under
-    ``missing`` with why and left out of its cell, never guessed."""
+    ``missing`` with why and left out of its cell, never guessed. ``raised``: see ``closure``."""
     read = read or iv.read_pair
     variants = arm_variants(layer, adapter, first=first)
     cells: dict[str, Any] = {}
@@ -250,6 +256,6 @@ def profile(layer: int, adapter: str, planned: set[tuple[str, str, str]], *, fir
                     missing[f"{variant}/{set_name}_{lang}"] = str(exc)[:300]
             if got:
                 cells[f"{set_name}_{lang}"] = cell(got, harmful=set_name == "harmful", n_boot=n_boot,
-                                                   seed=seed)
+                                                   seed=seed, raised=raised)
     return {"adapter": adapter, "layer": int(layer), "first": bool(first), "variants": variants,
             "langs": langs, "n_boot": n_boot, "seed": seed, "cells": cells, "missing": missing}

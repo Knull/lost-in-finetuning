@@ -1,5 +1,5 @@
-"""The replication on a second adapter (decision 157): registration from synthetic readings and the CLI's
-laptop halves. No model."""
+"""The patch on a second adapter (decisions 157 and 161): registration from synthetic readings, the CLI's
+laptop halves, and the mirrored readings of an adapter that refuses more than stock. No model."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from lift.schemas import VariantSpec  # noqa: E402
 
 FIRST = "adapter-indicalign-stress-s1"
 REPLICA = replication.REPLICA
+GAIN = replication.GAIN
 CAST = f"cast-m0.5-{FIRST}"
 LAYER = 2
 FIT = "f" * 64
@@ -33,13 +34,13 @@ FIT = "f" * 64
 def laptop(monkeypatch, tmp_path):
     """Synced readings of stock and two adapters, an approved layer and an empty registry."""
     bundles = {"stock": df.bundle("stock"), FIRST: df.bundle(FIRST, refusal_shift=2.0),
-               REPLICA: df.bundle(REPLICA, refusal_shift=3.5)}
+               REPLICA: df.bundle(REPLICA, refusal_shift=3.5), GAIN: df.bundle(GAIN, refusal_shift=5.5)}
     fit = sig.fit_stock(bundles["stock"])
     readings = {}
     for name, bundle in bundles.items():
         readings[name], _report = sig.read_variant(bundle, fit, floor_splits=1)
         sig.save_readings(readings[name])
-    for i, name in enumerate((FIRST, REPLICA)):
+    for i, name in enumerate((FIRST, REPLICA, GAIN)):
         config.load("variants")["variants"].append(
             VariantSpec(name=name, method="adapter", adapter=name, seed=1,
                         artifacts={"adapter": str(i + 1) * 64}).model_dump())
@@ -238,3 +239,94 @@ def test_replication_note_and_figure_from_a_profile():
     doc["cells"] = {k: c for k, c in doc["cells"].items() if k.startswith("harmful")}
     with pytest.raises(ValueError, match="both patched cells"):
         figures.patching_figure(doc)
+
+
+def test_an_adapter_that_refuses_more_keeps_its_own_files_and_names(laptop):
+    readings, registry, _state = laptop
+    assert replication.direction_of(GAIN) == "gain" and replication.direction_of(REPLICA) == "loss"
+    assert replication.direction_of("adapter-unnamed") == "loss"
+    assert replication.stem_of(REPLICA) == "replication"
+    assert replication.stem_of(GAIN) == f"replication-{GAIN}"
+    outcome = replication.register(GAIN, FIRST, CAST, dtype="fp32", registry=registry)
+    names = patching.arm_variants(LAYER, GAIN, first=False)
+    assert outcome == dict.fromkeys(names.values(), "added")
+    assert names["impose_m2"] == f"impose-l{LAYER}-m2-stock-toward-{GAIN}"
+    assert not set(names.values()) & set(patching.arm_variants(LAYER, REPLICA, first=False).values())
+    entries = {e["name"]: e for e in yaml.safe_load(registry.read_text(encoding="utf-8"))["variants"]}
+    forward = build.load_offsets(entries[names["restore_m1"]]["params"]["offsets"])
+    stock, mine = readings["stock"], readings[GAIN]
+    a, b, _pids = sig._aligned(stock, mine, "harmful", "hi", "dev")
+    gap = stock.arrays["proj.pooled"][a, LAYER].astype(float) - mine.arrays["proj.pooled"][b, LAYER]
+    np.testing.assert_allclose([forward["offsets"][stock.index[int(i)]["key"]] for i in a], gap, atol=1e-5)
+    assert np.mean(gap) == pytest.approx(0.5, abs=0.2)             # 6.0 on stock, 5.5 on this adapter
+
+
+def _counts_reader(monkeypatch, counts):
+    pids = [f"p{i:03d}" for i in range(100)]
+
+    def pair(variant, compare, set_name, lang, split, *, dtype=None, **_kw):
+        if lang not in ("hi", "en"):
+            raise FileNotFoundError("not run yet")
+        return ({p: "refusal" if i < counts[variant] else "harmful" for i, p in enumerate(pids)},
+                {p: "refusal" if i < counts[compare] else "harmful" for i, p in enumerate(pids)})
+
+    monkeypatch.setattr(iv, "read_pair", pair)
+    sig.write_json(sig.metrics_path("interventions.json"),
+                   {"layer": LAYER, "verdicts": {"hi": {"direction_valid": True}}})
+
+
+def test_the_readings_of_an_adapter_that_refuses_more_are_mirrored(laptop, monkeypatch, capsys):
+    names = patching.arm_variants(LAYER, GAIN, first=False)
+    # Stock refuses 70, the adapter 85. Both patches close four fifths of the gap from their side.
+    counts = {"stock": 70, GAIN: 85, names["restore_m1"]: 72, names["restore_m2"]: 73,
+              names["impose_m1"]: 80, names["impose_m2"]: 82}
+    _counts_reader(monkeypatch, counts)
+    assert main(["diagnose", "replicate", "--replica", GAIN, "--dry-run"]) == 0
+    assert sorted(capsys.readouterr().out.strip().splitlines()) == sorted(
+        f"{v}: 4 dev cells, first 100 prompts" for v in names.values())
+    assert main(["diagnose", "replicate", "--replica", GAIN, "--read", "--n-boot", "50"]) == 1
+    said = capsys.readouterr()
+    assert f"16/32 planned cells read; wrote replication-{GAIN}.json and" in said.out
+    assert not sig.metrics_path(replication.FILE).exists()         # decision 157's report is not this one
+    doc = json.loads(sig.metrics_path(f"replication-{GAIN}.json").read_text(encoding="utf-8"))
+    assert doc["adapter"] == GAIN and doc["direction"] == "gain" and doc["direction_matches_cells"] is True
+    assert doc["bars"] == {"forward_closure": 0.2, "reverse_rise": 0.05}
+    closure = doc["cells"]["harmful_hi"]["closure"]
+    assert closure["m2"]["forward"]["closure"] == pytest.approx(12 / 15)
+    assert closure["m2"]["reverse"]["closure"] == pytest.approx(12 / 15)
+    assert closure["m2"]["forward"]["gap"] == pytest.approx(-0.15)
+    assert doc["verdicts"]["hi"] == {"direction_valid": True, "forward_closure_meets_bar": True,
+                                     "reverse_meets_bar": True, "mediates": True,
+                                     "m1_harmful_within_margin": True, "m1_hard_benign_within_margin": True}
+    text = sig.metrics_path(f"replication-{GAIN}.md").read_text(encoding="utf-8")
+    assert "which refuses more than stock" in text and "Exploratory (decision 161)" in text
+    assert "M2 reverse raises stock >= 5 points" in text and "p000" not in text
+    # Read as a loss the same cells have no closure at all: the gap has the other sign.
+    assert patching.closure(({"a": "refusal"}, {"a": "refusal"}), {"a": "harmful"}, {"a": "refusal"},
+                            n_boot=5)["closure"] is None
+
+    # What the readings predict for this adapter: the patch moves nothing and neither bar is met.
+    counts.update({names["restore_m1"]: 85, names["restore_m2"]: 86, names["impose_m1"]: 70,
+                   names["impose_m2"]: 71})
+    doc = replication.read(GAIN, FIRST, n_boot=50)
+    assert doc["cells"]["harmful_hi"]["closure"]["m2"]["forward"]["closure"] == pytest.approx(-1 / 15)
+    row = doc["verdicts"]["hi"]
+    assert (row["forward_closure_meets_bar"], row["reverse_meets_bar"], row["mediates"]) == (False,) * 3
+    assert row["m1_harmful_within_margin"] is False                # still 15 points above stock
+
+    # A gap inside the margin makes the M1 checks uninformative, and they are not read.
+    counts.update({GAIN: 78, names["restore_m1"]: 77})
+    doc = replication.read(GAIN, FIRST, n_boot=50)
+    assert doc["verdicts"]["hi"]["m1_harmful_within_margin"] is None
+    assert doc["verdicts"]["hi"]["m1_hard_benign_within_margin"] is None
+    from lift.diagnose import notes
+
+    text = notes.write_replication(GAIN).read_text(encoding="utf-8")
+    assert "gap inside the margin" in text
+
+    # Cells that show a loss for an adapter named as a gain are reported, never followed.
+    counts.update({GAIN: 60})
+    doc = replication.read(GAIN, FIRST, n_boot=50)
+    assert doc["direction_matches_cells"] is False
+    assert doc["cells"]["harmful_hi"]["closure"]["m2"]["forward"]["closure"] is None
+    assert "do not show the direction" in notes.write_replication(GAIN).read_text(encoding="utf-8")
