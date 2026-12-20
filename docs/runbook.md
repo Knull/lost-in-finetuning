@@ -5,7 +5,7 @@
 Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
 steps below are historical. Leave the final split, frozen recipe, submitted report and
 article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
-[decisions 140–161](decisions.md). Stop on any failed check or unexpected number.
+[decisions 140–162](decisions.md). Stop on any failed check or unexpected number.
 
 **Dec 20 status.** All three jobs have finished. For the existing results start at
 [Read the comparisons](#read-the-comparisons). See [the review](p09-review.md)
@@ -442,6 +442,14 @@ lift diagnose replicate --replica adapter-aya-std-s1 --read
 readings. It checks that the shuffled pairing of every cell is the one the offsets file
 recorded and stops if it is not. Each `--read` exits 1 while planned cells are missing.
 Report every reading whatever it shows.
+
+Decision 162 (post hoc): the same command also writes the cells by both of stock's
+decisions, on the prompt and on its donor, under "Who decides: the prompt, or the value
+it was given?", and prints the shuffled arm's two pooled differences. It needs no GPU
+and no new cell. With stock's and the adapter's readings on the laptop (`lift sync
+pull` brings them) it also lists, per cell, how many prompts ran with the offset of
+another appearance of their text, and repeats the pooled readings without them. If the
+line says "not worked out", the reason follows it: fix that and read again.
 
 ## Historical runbook from the dev sweep to submission
 

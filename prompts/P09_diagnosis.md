@@ -11,6 +11,8 @@ Decisions 159–161, the same day: each prompt's projection across its six langu
 per-prompt patch with another language's value and with another prompt's, and the patch on an
 adapter that refuses more than stock. The per-prompt patch is older than this plan's source for
 it: Kabir and Tiganj (arXiv:2604.18510) ran it before Sandoval.
+Decision 162, after the donor cells were read: the same cells by stock's decision on the prompt
+and on its donor, post hoc, and the readings without the prompts that shared an offset.
 
 ## What moved, in which language, and what does the gate see?
 
