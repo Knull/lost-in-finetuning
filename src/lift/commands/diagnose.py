@@ -36,10 +36,14 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decision 156; it changes no pre-set reading):
+After the pre-set reports (decisions 156 and 157; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
+ 10. lift diagnose replicate --register                     laptop  a second adapter's offsets and entries;
+                                                                    commit and push
+     lift diagnose replicate --all                          GPU   both masks, both directions
+     lift diagnose replicate --read                         laptop  replication.json and .md, F8
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -351,6 +355,68 @@ def _posthoc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _replicate(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import replication
+
+    adapter, cast = _names(args)
+    replica = args.replica or replication.REPLICA
+    try:
+        if args.register:
+            outcome = replication.register(replica, adapter, cast, replace=args.replace,
+                                           dtype=args.dtype or config.get("generation.dtype"))
+            for name, what in outcome.items():
+                print(f"{name}: {what}")
+            print("commit configs/variants.yaml and push it to the ref the GPU job runs\n"
+                  "Send the offsets after checking the scoped sync status in the runbook.\n"
+                  "lift sync push --only outputs/artifacts/diagnosis/offsets")
+            return 0
+        if args.read:
+            return _read_replication(replica, adapter, args)
+        runs = replication.planned(replica, adapter, everything=args.all)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    grouped: dict[tuple[str, int | None], list[tuple[str, str]]] = {}
+    for r in runs:
+        cells = grouped.setdefault((r.variant, r.limit), [])
+        cells += [(s, lang) for s in r.sets for lang in r.langs if (s, lang) not in cells]
+    if args.dry_run:
+        for (name, limit), cells in grouped.items():
+            print(f"{name}: {len(cells)} dev cells, first {limit} prompts")
+        return 0
+    dtype, judge_device = _gpu(args, judge=True)
+    skipped: dict[str, dict[str, str]] = {}
+    for (name, limit), cells in grouped.items():
+        _generate(name, cells, args, split="dev", limit=limit, dtype=dtype, judge_device=judge_device,
+                  skipped=skipped)
+    return _finish(skipped)
+
+
+def _read_replication(replica: str, adapter: str, args: argparse.Namespace) -> int:
+    from lift.diagnose import notes, replication
+
+    doc = replication.read(replica, adapter, dtype=args.dtype, n_boot=args.n_boot)
+    path = notes.write_replication()
+    read = sum(len(c["arms"]) for c in doc["cells"].values())
+    print(f"{read}/{doc['planned']} planned cells read; wrote {replication.FILE} and {path}")
+    for lang, row in doc["verdicts"].items():
+        print(f"{lang}: " + ", ".join(f"{k} {v}" for k, v in row.items()))
+    try:
+        from lift.diagnose import figures
+
+        files = figures.write_replication(doc)
+        print(f"Wrote {len(files)} files in {files[0].parent}")
+    except ImportError:
+        print("install the report extra for the figure")
+    except ValueError as exc:
+        print(f"no figure yet: {exc}")
+    if doc["missing"]:
+        print(f"{len(doc['missing'])} planned cells are not in yet ({replication.FILE} lists each with why)",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("diagnose", help="the exploratory diagnosis (P09): activations, signatures, gates and "
                                         "diagnosis-only interventions on dev prompts",
@@ -435,3 +501,16 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--n-boot", type=int, default=10000)
     q.add_argument("--no-figures", action="store_true")
     q.set_defaults(func=_posthoc)
+
+    q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
+                                            "(decision 157); --register and --read on the laptop")
+    common(q, gpu=True, judge=True)
+    q.add_argument("--replica", default=None, help="default: IndicAlign standard seed 1 (decision 157)")
+    q.add_argument("--register", action="store_true",
+                   help="laptop: write the offsets files and the configs/variants.yaml entries")
+    q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")
+    q.add_argument("--read", action="store_true", help="laptop: read the cells, replication.json and .md")
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.add_argument("--all", action="store_true", help="also Chinese and Spanish")
+    q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
+    q.set_defaults(func=_replicate)

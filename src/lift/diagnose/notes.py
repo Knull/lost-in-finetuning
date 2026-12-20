@@ -1,4 +1,4 @@
-"""posthoc.md (P09, decision 156): tables of counts, rates and intervals read
+"""posthoc.md and replication.md (P09, decisions 156 and 157): tables of counts, rates and intervals read
 from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
 """
 
@@ -18,6 +18,9 @@ SET_NAME = {"harmful": "harmful", "hard_benign": "hard benign"}
 POSTHOC = ("Post hoc (decision 156): written on Dec 20 after every P09 result had been read. Nothing below "
            "is a pre-set reading, no test joins decision 153's families, and the intervals are descriptive. "
            "Dev prompts only, judge labels throughout, one stress adapter and one seed.")
+REPLICATION = ("Exploratory (decision 157). The adapter, cells, masks and readings were fixed before any of "
+               "these cells existed. Layer, direction and fit file are the approved ones; nothing was fitted "
+               "or chosen again. Dev prompts only, judge labels throughout.")
 
 
 def _load(name: str) -> Any:
@@ -276,3 +279,28 @@ def write_posthoc() -> Path:
              *patch_sections(doc["patches"]), *_level(doc["level"]),
              *_gates(doc["gates"], doc["coverage"]), *_matched(doc["matched"], doc["layer"])]
     return _write("posthoc.md", lines)
+
+
+def _held(value: Any) -> str:
+    return "not read" if value is None else ("holds" if value else "does not hold")
+
+
+def write_replication() -> Path:
+    doc = _load("replication.json")
+    read = sum(len(c["arms"]) for c in doc["cells"].values())
+    rows = [[lang, _held(v["direction_valid"]), _held(v["forward_closure_meets_bar"]),
+             _held(v["reverse_meets_bar"]), _held(v["mediates"]), _held(v["m1_harmful_within_margin"]),
+             _held(v["m1_hard_benign_within_margin"])] for lang, v in doc["verdicts"].items()]
+    margin = round(100 * doc["margin"])
+    lines = [f"# P09 replication on `{doc['adapter']}` at layer {doc['layer']}", "", REPLICATION, "",
+             f"{read} of {doc['planned']} planned cells read. First adapter: `{doc['first_adapter']}`.", "",
+             "## Pre-set readings", "",
+             "Decision 148's bars on mask M2, unchanged: forward closure at least 20% of a positive gap and "
+             "a reverse drop of at least 5 points, given the joint ablation check on stock. Decision 157's "
+             f"two checks on mask M1: restored refusal on harmful prompts within {margin} points of stock's, "
+             f"and on hard-benign prompts no more than {margin} points above stock's.", "",
+             *_table(["Lang", "Direction valid (stock ablation)", "M2 forward closure >= 20%",
+                      "M2 reverse >= 5 points", "Both bars", f"M1 harmful within {margin}",
+                      f"M1 hard benign at most +{margin}"], rows),
+             *patch_sections(doc)]
+    return _write("replication.md", lines)

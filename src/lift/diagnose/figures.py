@@ -358,6 +358,12 @@ def write_posthoc(doc: dict, sig1: dict) -> list[Path]:
                       ("F7-matched-probe", matched_figure(sig1, doc["adapter"], doc["layer"]))])
 
 
+def write_replication(doc: dict) -> list[Path]:
+    """F8: the replication's cells, drawn as F6 is (decision 157)."""
+    with rc_context(STYLE):
+        return _save([("F8-replication", patching_figure(doc, 8))])
+
+
 def write(data: checks.Results, *, directions: bool = False) -> list[Path]:
     plots = [("F1-retention", path_figure), ("F2-gates", gate_figure), ("F3-cosines", geometry_figure),
              ("F4-layers", layer_figure)]
