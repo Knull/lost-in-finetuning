@@ -2,6 +2,83 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 20, 2026 (afternoon): the donor cells by both decisions, and the prompts that shared an offset
+
+Item 160's 20 cells are in and were read with the readings it fixed (`donors.md`). This entry adds
+one reading and one check on those cells. Both are post hoc: they were written after every number
+in `donors.json` had been read. Neither changes a reading, a verdict, a cell, a variant or the
+registry, and no GPU job follows from it. The writer proposed both on reading the report, and a
+person approved them before this entry was pushed.
+
+Known when this was written: all of `donors.json` and `donors.md`, `posthoc.json`, `crosslang.json`
+and the label check of item 158. Not seen: the cells of items 157 and 161, which were being
+generated.
+
+Seen after this entry was written and before it was pushed: the entry, its code and its tests
+were written on the afternoon of Dec 20 and pushed that evening. In between, the cells of items
+157 and 161 came in and were read ([p09-review.md](p09-review.md#third-review)). Nothing in item
+162, its code or its tests changed afterwards. When it was pushed, its table had not yet been
+computed on the real cells: that takes `lift diagnose donors --read` on the laptop.
+
+Item 160's readings came out as follows and stay as they are. (a) Another language's value
+transfers in all six target cells. (b) The pooled share siding with the donor makes no call for
+any arm. For the shuffled arm it is 44.7% [35.6, 54.2] on harmful prompts and 48.3% [39.1, 57.6] on
+hard-benign ones, against 24.2% and 22.1% for the matched patch on the same prompts. Per language
+the shuffled arm makes one call of four (Chinese: stays with the prompt). (c) Its refusals rank
+with the prompt's own value in Chinese and make no call in the other three. The shuffled arm's
+refusal rate is within 4 points of the matched patch's in all four languages and on both sets. So
+neither outcome item 160 wrote down happened whole: the rate does not need the prompt's own value,
+and by the pre-set rule the decision neither travels with the value nor stays with the prompt.
+
+162. **The donor cells by both decisions, and the prompts that shared an offset (laptop).**
+
+     - **Why.** The share of reading (b) uses only the prompts where stock decides differently for
+       the prompt and for its donor, and it folds two things into one number: a prompt stock
+       refuses that loses its refusal with an unrefused prompt's value, and a prompt stock does not
+       refuse that gains one with a refused prompt's value. A share near one half cannot say
+       whether both happen about half the time or one always and the other never.
+     - **The reading.** `lift diagnose donors --read` also writes, per arm and cell and pooled over
+       the languages read, every prompt that has a donor decision in four classes: stock refuses
+       the prompt or not, and stock refuses its donor or not. For each class it gives the number of
+       prompts and the refusals of the patched adapter, of the matched patch and of the unpatched
+       adapter. Two differences in the refusal rate follow. "The value given" is the rate where the
+       donor is refused minus where it is not, among the prompts stock refuses, among those it does
+       not, and the two weighted by their shares. "The prompt" is the rate where stock refuses the
+       prompt minus where it does not, within the donor's decision and weighted likewise. The
+       matched patch and the unpatched adapter never saw the donor and are read the same way as
+       references, with the patched arm minus each. Intervals come from 2,000 bootstrap draws of
+       prompt ids with seed 0, so a prompt read in several languages is drawn whole.
+     - **What it can say.** Under the shuffle a prompt's donor is fixed by a keyed hash of its id,
+       so the donor's decision is unrelated to the prompt and "the value given" is the effect on
+       refusal of the value alone. "The prompt" is not the effect of one thing. It is whatever
+       about the prompt this coordinate at the template tokens does not carry. Between languages
+       the two decisions are one prompt's, and the classes where they differ hold the prompts
+       stock is least sure of, so only the arm against the matched patch is read there. No bar, no
+       call and no p-value, and nothing joins item 153's families.
+     - **What the counts already bound.** From `donors.json` as it stands, summed over the four
+       languages, the shuffled arm refuses 275 of the 317 harmful prompts stock refuses and 42 of
+       the 83 it does not (matched patch: 276 and 27), and 47 of 134 and 31 of 266 hard-benign
+       ones (matched patch: 73 and 19). Together with the share of reading (b), a harmful prompt
+       stock refuses that was given an unrefused prompt's value is still refused in 32 to 49 of 66
+       cases. The table gives the number inside that range. This is recorded so that the table is
+       not read as a new result where it only sharpens one.
+     - **Prompts that shared an offset.** An offsets file is keyed by the sha256 of a prompt's
+       token ids (item 147), so a text that appears twice among a donor's cells holds one offset.
+       The matched patch does not notice: one text has one gap. A donor arm does: the later
+       appearance ran with the earlier one's donor value. Registration counted these (`conflicts`:
+       16 of 800 prompt slots for the shuffled arm, 4 and 2 of 600 for the English and Hindi
+       donors) and `donors.md` printed the counts, but every reading credited those prompts with
+       the donor they were planned to get. `donors --read` now finds them again from the readings
+       the offsets files were made from, and leaves the step out with the reason if those readings
+       do not give the files' offsets back. It counts them per cell and repeats the pooled share
+       and the pooled table without them. A wrongly credited donor can blur a donor's effect and
+       cannot make one, so the expected change is small and toward the donor. The cells are not
+       made again: that would take new variants and GPU cells for 2% of the prompt slots, and the
+       reading without them answers the question.
+     - **Kept apart.** `donors.md` puts the table under its own heading, marked post hoc, after
+       the pre-set readings. A write-up reports item 160's readings as they came out and names
+       the table as post hoc.
+
 ## Dec 20, 2026 (midday): what the projection carries, and an adapter that drifted the other way
 
 The related-work pass ([p09-related-work.md](p09-related-work.md)) found the per-prompt patch
