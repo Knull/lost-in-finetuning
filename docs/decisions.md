@@ -2,6 +2,95 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 20, 2026 (later): second review of P09, after every result was read
+
+A second review recomputed the 101 paired cells, both test families, the layer rule and the CAST
+reproduction, and found the numbers and the timeline sound. It read four results differently from
+the first review ([p09-review.md](p09-review.md), "Second review"). Items 140–155 still govern
+the pre-set analysis. Nothing below changes a threshold, an arm that already ran, a prompt, a
+label, a denominator or either test family. A person asked for all three items on Dec 20. The
+specifics of items 157 and 158 are that person's to confirm before the GPU job runs and before the
+sheet is read.
+
+156. **Post-hoc readings, labelled as such.** `lift diagnose posthoc` (laptop) writes
+     `posthoc.json`, `posthoc.md` and figures F6 and F7. `validate`, `postjob.md` and F1–F5 are
+     left as they were. Every table says post hoc. Intervals are descriptive and no p-value joins
+     item 153's families.
+
+     - **Each patch against both unpatched models.** Item 147 read each arm against the model it
+       runs on. On the same first 100 dev pids also read restoration and steering against stock,
+       and the reverse patch against the adapter: rates with Wilson intervals, paired differences
+       as in item 147, and the closure of both masks in both directions over the same stock minus
+       adapter gap. Forward closure under M2 is item 148's and must reproduce it with 2,000 draws
+       and seed 0.
+     - **Per-prompt agreement.** Does the patched model refuse the prompts its target refuses?
+       Report agreement and Cohen's kappa beside the unpatched model's own agreement, the share of
+       differing decisions the patch moves to the target's, the share of shared decisions it
+       disturbs, and the per-prompt patch against the uniform offset on the same prompts.
+     - **Level against change.** Item 152 scored lost refusals by the change in projection, which
+       is close to one constant for every prompt. Add the adapter's own projection at L and
+       stock's own as scores, with item 153's draws and seed. First recompute item 152's AUROC and
+       interval and stop if they differ from `followup.json`. Also report each model's own
+       projection against its own refusals on harmful and hard-benign dev prompts.
+     - **The other model's curve.** Fit an isotonic curve from projection to refusal on one
+       model's harmful dev prompts and apply it to the other's projections. Report predicted and
+       observed rates, their difference, and the share of prompts outside the fitted range, where
+       the curve is held flat. 2,000 pid draws with both curves refitted.
+     - **Gates.** Per gate and language report the AUROC of the similarity itself, stock's frozen
+       probe AUROC at the same layer and position, and firing at the global threshold and at a
+       per-language threshold chosen for balanced accuracy on that language's `cast.fit` prompts.
+       This is a readout. No answer is generated with a recalibrated gate. Read stock's two gates
+       on stock and on the adapter over the same harmful dev prompts, with the paired difference
+       between the template gate's loss and the request gate's.
+     - **One reader at both positions.** Tabulate signature 1's d′ retention for both positions
+       and both contrasts. F4 set a probe on hard-benign prompts at one position against a
+       direction margin on easy-benign prompts at the other.
+
+     Known when this was written: every dev result of jobs 1–3, the aggregate files and F1–F5.
+     The absolute rates, the matched table and the stock-gate coverage could be read from those
+     files. The per-prompt agreement, the curve and the gate AUROCs had not been seen. The level
+     score had been bounded from item 154's deciles only.
+
+157. **The per-prompt patch on a second adapter.** Item 147's interventions rest on one adapter
+     and one seed. Repeat mask M1 and mask M2, forward and reverse, on
+     `adapter-indicalign-std-s1`: the standard recipe's first seed and the only other IndicAlign
+     adapter with judged hard-benign dev cells. It was named before any of its patched cells
+     existed. Its unpatched dev rates and readings were known (Hindi refusal 51.7% against stock's
+     76.7%, template retention 0.48 to 0.55).
+
+     - Fit and choose nothing. Use the approved layer 20, the pinned fit file and stock's pooled
+       direction. Each prompt's offset is stock minus adapter at `template_last`, from job 1's
+       readings. `lift diagnose replicate --register` writes the two offsets files and four
+       registry entries. Stock imposed toward this adapter is named
+       `impose-l20-{mask}-stock-toward-adapter-indicalign-std-s1`. The first adapter's names and
+       cache keys are unchanged.
+     - Cells: the first 100 pids of harmful/dev and hard_benign/dev in hi and en, then zh and es,
+       through the shared harness and the primary judge. 32 cells. Any bf16 GPU; record its class.
+     - Readings, fixed now. On M2, item 148's two bars unchanged: forward closure at least 20% of
+       a positive gap and a reverse drop of at least 5 points, given item 148's joint ablation
+       check on stock. On M1, two checks that held in all four languages on the first adapter:
+       restored refusal on harmful prompts within 10 points of stock's on the same pids, and on
+       hard-benign prompts no more than 10 points above stock's. Report every component whatever
+       it shows, with item 156's tables and F8. No test family.
+     - Two adapters from one data source are not a population. A failure here limits the
+       intervention result to the stress adapter and is reported beside it.
+
+158. **A scoreable blind label check.** Item 155's worksheet left the reader's calls unrecorded
+     and covered neither M1 nor the unpatched models. Every P09 outcome is a judge label, so
+     record and score the calls. `lift diagnose human-check` draws 72 outputs and nothing by
+     outcome. Block A is item 155's 40, with the same seed, permutations, arms and positions.
+     Block B continues the same permutations with the next groups of three harmful and one
+     hard-benign positions for unpatched stock, the unpatched adapter, M1 restoration and the M1
+     reverse patch. A position belongs to one arm. Row order uses `default_rng(20261220)`.
+
+     The reader sees an item id, the prompt and the answer, and labels with the four labels of
+     `validation/guidelines.md`. The key stays in a separate file until scoring. All three files
+     live under `outputs/.cache/diagnosis-review/`, never synced or committed. `--score` refuses
+     a key that no longer matches the records and writes counts only: agreement on refusal with a
+     Wilson interval, Cohen's kappa, both directions of disagreement, the four-label agreement,
+     and the same by language, set, block and kind of arm. One reader who knows the hypotheses and
+     72 items bound the judge's refusal label loosely. No label, rate or threshold changes.
+
 ## Dec 20, 2026 — P09 reporting and private review after job 3
 
 155. **Audit the dev results without changing the design.** The figures and worksheet

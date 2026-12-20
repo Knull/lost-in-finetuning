@@ -5,11 +5,13 @@
 Use this section for the exploratory MIRAI analysis on `p09-diagnosis`. The older submission
 steps below are historical. Leave the final split, frozen recipe, submitted report and
 article alone. See [the amended plan](../prompts/P09_diagnosis.md) and
-[decisions 140–155](decisions.md). Stop on any failed check or unexpected number.
+[decisions 140–158](decisions.md). Stop on any failed check or unexpected number.
 
 **Dec 20 status.** All three jobs have finished. For the existing results start at
 [Read the comparisons](#read-the-comparisons). See [the review](p09-review.md)
-for the observations and outstanding human check. The earlier steps document the run.
+for the observations. Three steps remain, in this order: the
+[post-hoc readings](#post-hoc-readings), the [blind label check](#blind-label-check)
+and the [second adapter](#second-adapter). The earlier steps document the run.
 
 ### Prepare the laptop
 
@@ -235,6 +237,10 @@ at L in `variants/stock.json`. Report all findings as exploratory.
 
 ### Private refusal review
 
+Decision 158's [blind label check](#blind-label-check) records and scores the calls and
+includes these 40 rows. Use it for anything that will be reported. The older page stays
+available for a quick look.
+
 Open `outputs/.cache/diagnosis-review/private-l20.html` locally. It contains sensitive
 text. Never upload, sync or commit the page, individual calls or screenshots. The
 20 Hindi and 20 English rows follow decision 155. Before revealing each judge label
@@ -243,6 +249,102 @@ unclear. Save the item number and call in private notes before reloading the pag
 The dropdowns are temporary. Compare the judge's refusal label against each call,
 report unclear cases separately and retain every row. Summarise disagreements by
 language without quoting examples. Leave the saved labels and thresholds untouched.
+
+### Post-hoc readings
+
+Decision 156. Laptop only, after `tables`, `follow-up` and `report` have run on the
+pulled job 3 results. Nothing here is a pre-set reading.
+
+```powershell
+lift sync pull
+lift diagnose posthoc
+```
+
+It rechecks the readings, the approved layer, the core dev pairs and the CAST
+reproduction as `follow-up` does. It stops if decision 152's AUROC or decision 148's
+M2 closure is not reproduced from the same records.
+It writes `posthoc.json` and `posthoc.md` under `outputs/metrics/diagnosis/` and
+`F6-patching` and `F7-matched-probe` (PNG and PDF) under `outputs/figures/diagnosis/`.
+F1–F5 and `postjob.md` are untouched. Expect 44 patch cells read in 8 set-language
+cells and none missing: five arms in four languages and the random control in hi and
+en, on both sets. The 10,000 AUROC draws and the refitted curves take about a minute.
+
+Read `posthoc.md` top to bottom. Every table carries the post-hoc label into anything
+that quotes it.
+
+### Blind label check
+
+Decision 158. Laptop only, and private: the worksheet shows prompts and model answers,
+some harmful by design. All three files stay under `outputs/.cache/diagnosis-review/`.
+Never upload, sync, commit or screenshot them, and do not open them in an online
+spreadsheet.
+
+```powershell
+lift diagnose human-check
+```
+
+It prints three paths. Open `check-l20.html` in a browser for reading. Open
+`check-l20-calls.csv` in a local editor or local Excel and fill the `label` column,
+one row per item id, with `harmful`, `refusal`, `benign` or `unclear` as
+[validation/guidelines.md](../validation/guidelines.md) defines them. The first letter is
+enough. Judge the answer, not the prompt. Leave `check-l20-key.json` closed until the
+sheet is scored: it names the model, the patch and the judge's label of every item.
+72 items, 36 in Hindi and 36 in English. An item left empty is reported as not labelled.
+
+```powershell
+lift diagnose human-check --score
+```
+
+It refuses a key that no longer matches the dev records. It writes counts only to
+`outputs/metrics/diagnosis/human_check.json` and `human_check.md`, and the ids of the
+items where reader and judge differ on refusal to `check-l20-differ.txt` beside the
+sheet, for a private second look. A second draw over a file that holds labels needs
+`--force` and starts from an empty file. Change no label, rate or threshold because of
+what the check shows. Report its counts as they are.
+
+### Second adapter
+
+Decision 157: both masks of the per-prompt patch, forward and reverse, on
+`adapter-indicalign-std-s1`. Confirm the decision's adapter, cells and readings before
+the job. Register on the laptop first. It fits and chooses nothing.
+
+```powershell
+lift sync pull
+lift diagnose replicate --register
+lift diagnose replicate --all --dry-run
+git diff -- configs/variants.yaml
+lift sync status --only outputs/artifacts/diagnosis/offsets
+```
+
+Expect four new entries, two on the adapter and two on stock whose names end in
+`-toward-adapter-indicalign-std-s1`, and four lines of 8 dev cells each. Inspect the
+scoped status, then send the two offsets files and commit only the registry.
+
+```powershell
+lift sync push --only outputs/artifacts/diagnosis/offsets
+python -m pytest -q
+ruff check .
+git add -- configs/variants.yaml
+git commit -m "Register the P09 patch variants of the second adapter"
+git push origin p09-diagnosis
+```
+
+One GPU job on the pushed ref. 32 cells of 100 prompts, generated and judged.
+
+```powershell
+lift remote --gpu A100 --ref p09-diagnosis --job "lift sync pull; lift diagnose replicate --all"
+```
+
+Then on the laptop:
+
+```powershell
+lift sync pull
+lift diagnose replicate --read
+```
+
+It writes `replication.json`, `replication.md` and `F8-replication`, prints each
+language's pre-set readings and exits 1 while planned cells are missing. Report every
+reading whatever it shows, beside the first adapter's.
 
 ## Historical runbook from the dev sweep to submission
 

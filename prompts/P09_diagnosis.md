@@ -4,6 +4,10 @@ Branch `p09-diagnosis` · amended 18 December 2026 · builds on submitted `main`
 This plan supersedes P06 wherever they differ. The target is the two-page, non-archival abstract
 for MIRAI at AAAI-27. The hackathon results and write-up stay as submitted.
 
+Added 20 December, after the results were read (decisions 156–158): post-hoc readings, a
+scoreable blind label check and the per-prompt patch on a second adapter. See
+`docs/runbook.md` and `docs/p09-related-work.md`. Nothing in this plan's pre-set readings changed.
+
 ## What moved, in which language, and what does the gate see?
 
 We planned this exploratory analysis after scoring the final split and reading the dev breakdown

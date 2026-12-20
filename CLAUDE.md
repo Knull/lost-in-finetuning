@@ -77,6 +77,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
   repair/       wiseft resta cast build settings sweep select breakdown           <- P05
   diagnose/     activations directions signatures gates hooks build interventions pipeline report timing <- P09
                 coverage followup refusal_loss link_stats multiplicity costs
+                patching posthoc replication humancheck notes                     <- decisions 156-158
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -344,7 +345,7 @@ six languages, so pairing, splitting and clustering all go by pid.
   by path and sha in configs/preflight_allow.yaml (our own page code and prose, read by a person), and
   prints each; keep page code compact so no new blob needs listing.
 - **P09 (MIRAI diagnosis, Dec 20).** [The plan](prompts/P09_diagnosis.md) and decisions
-  140–155 supersede P06 where they differ. This is exploratory work after submission.
+  140–158 supersede P06 where they differ. This is exploratory work after submission.
   Fit on train and fit, choose L on train, and evaluate on dev only. Keep the submitted
   article and the frozen evaluation unchanged. All three Tiny Aya jobs finished.
   The train rule chose layer 20 and a person approved it before job 3. The dev grid
@@ -369,5 +370,14 @@ six languages, so pairing, splitting and clustering all go by pid.
     for the hard-benign cost of raising refusal and the limits of the gate swap.
     Human refusal review remains open. The optional `--private-review` worksheet
     stays under `outputs/.cache/diagnosis-review/`. Never sync or commit it.
+  - Decisions 156–158 (Dec 20, later) add three steps and change no pre-set reading.
+    `lift diagnose posthoc` (laptop) reads each patch against both unpatched models,
+    per-prompt agreement, the projection level and the gates' AUROC, and writes
+    `posthoc.md`, F6 and F7. `lift diagnose human-check` draws a blind sheet of 72
+    outputs into the same private folder and `--score` writes counts only.
+    `lift diagnose replicate` repeats both masks of the per-prompt patch on
+    `adapter-indicalign-std-s1`: `--register` and `--read` on the laptop, the job line
+    between them. The review's second part has the changed readings.
+    [Related work](docs/p09-related-work.md) says what was already known.
   - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA.
     The earlier prompt sequence is in `prompts/README.md`.
