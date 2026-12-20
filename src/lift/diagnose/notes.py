@@ -1,5 +1,6 @@
-"""posthoc.md and the replication notes (P09, decisions 156, 157 and 161): tables of counts, rates and
-intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md rule 6).
+"""posthoc.md, the replication notes and crosslang.md (P09, decisions 156 to 159 and 161): tables of
+counts, rates and intervals read from outputs/metrics/diagnosis/*.json. Never an output's text (CLAUDE.md
+rule 6).
 """
 
 from __future__ import annotations
@@ -26,6 +27,9 @@ GAIN = ("Exploratory (decision 161). This adapter refuses more harmful prompts t
         "its template projection at this layer sits where stock's does, so the patch has almost nothing to "
         "move and should meet neither bar. Layer, direction and fit file are the approved ones; nothing was "
         "fitted or chosen again. Dev prompts only, judge labels throughout.")
+CROSSLANG = ("Post hoc (decision 159): readings of job 1's projections and of the judged harmful dev cells "
+             "that already existed. Nothing below is a pre-set reading or a test, and the intervals are "
+             "descriptive (bootstrap over prompts). Dev prompts only.")
 
 
 def _load(name: str) -> Any:
@@ -338,3 +342,128 @@ def write_replication(replica: str | None = None) -> Path:
                       rows),
               *patch_sections(doc)]
     return _write(f"{stem}.md", lines)
+
+
+# --- the same prompt across languages (decision 159) ------------------------------------------------------
+
+
+def _r(row: Mapping[str, Any] | None) -> str:
+    return _est(row, lambda x: _num(x, 2))
+
+
+def _crosslang_levels(doc: Mapping[str, Any], name: str) -> list[str]:
+    lines: list[str] = []
+    for s in ("harmful", "hard_benign"):
+        got = doc["adapters"][name]["levels"].get(s) or {}
+        if "shift" not in got:
+            continue
+        rows = [[lang, _num(got["stock"]["mean"][lang]), _num(got["adapter"]["mean"][lang]),
+                 _num(got["shift"]["mean"][lang]), _num(got["shift"]["sd"][lang]),
+                 _num(got["shift"]["mean_in_stock_sd"][lang]), _num(got["shift"]["sd_in_stock_sd"][lang])]
+                for lang in doc["langs"]]
+        lines += [f"**{SET_NAME[s].capitalize()} prompts, {got['n']} in every language.**", "",
+                  *_table(["Lang", "Stock mean", "Adapter mean", "Shift mean", "Shift SD",
+                           "Shift mean / stock SD", "Shift SD / stock SD"], rows)]
+    return lines
+
+
+def _crosslang_keep(doc: Mapping[str, Any], name: str) -> list[str]:
+    rows = []
+    for s in ("harmful", "hard_benign"):
+        got = doc["adapters"][name]["levels"].get(s) or {}
+        for what, label in (("stock", "Stock's level"), ("adapter", "Adapter's level"), ("shift", "Shift")):
+            q = got.get(what) or {}
+            if "icc" not in q:
+                continue
+            rows.append([SET_NAME[s], label, _r(q["mean_r"]), _r(q["min_r"]), _r(q["icc"]),
+                         _est(q["shares"]["prompt"]), _est(q["shares"]["language"]),
+                         _est(q["shares"]["rest"])])
+    lines = ["Correlation between two languages' readings of the same prompts, over prompts: the mean and "
+             "the lowest of the language pairs. The ICC is the correlation expected between two languages "
+             "once each language's mean is removed. The last three columns split the variance of the table "
+             "of prompts by languages.", "",
+             *_table(["Set", "Reading", "Mean r", "Lowest r", "ICC", "Prompt share", "Language share",
+                      "Rest"], rows)]
+    shift = ((doc["adapters"][name]["levels"].get("harmful") or {}).get("shift") or {}).get("r") or {}
+    stock = ((doc["adapters"][name]["levels"].get("harmful") or {}).get("stock") or {}).get("r") or {}
+    pairs = [[pair, _r(stock.get(pair)), _r(row)] for pair, row in shift.items()]
+    return [*lines, "Every language pair, harmful prompts.", "",
+            *_table(["Pair", "Stock's level", "Shift"], pairs)]
+
+
+def _crosslang_decisions(doc: Mapping[str, Any], name: str) -> list[str]:
+    got = doc["adapters"][name]["decisions"]
+    if "kappa" not in got:
+        return [f"Not available: {got.get('unavailable')}.", ""]
+    rows = [[label, _r((got["kappa"].get(key) or {}).get("mean"))]
+            for key, label in (("stock_refuses", "Stock refuses"), ("adapter_refuses", "Adapter refuses"),
+                               ("lost", "Refusal lost (stock refuses, adapter does not)"),
+                               ("gained", "Refusal gained (adapter refuses, stock does not)"))]
+    lost = got["languages_lost"]
+    counts = [[str(j), str(n), _num(e, 1)] for j, (n, e) in enumerate(zip(lost["observed"],
+                                                                         lost["if_independent"],
+                                                                         strict=True))]
+    return [f"Cohen's kappa between languages over the same {got['n']} harmful dev prompts, mean of the "
+            "language pairs.", "", *_table(["Decision", "Mean kappa"], rows),
+            "Prompts by the number of languages in which they lost their refusal, against languages that "
+            "lost prompts independently at their own rates. Variance of the count over the independent "
+            f"variance: {_num(lost['variance_ratio'])}.", "",
+            *_table(["Languages lost", "Prompts", "If independent"], counts)]
+
+
+def _crosslang_transfer(doc: Mapping[str, Any], name: str) -> list[str]:
+    rows = []
+    for lang in doc["langs"]:
+        got = doc["adapters"][name]["transfer"].get(lang) or {}
+        if "auroc" not in got:
+            continue
+        au, df = got["auroc"], got["minus_own"]
+        rows.append([lang, f"{got['lost']}/{got['stock_refused']}", _auc(au.get("own")),
+                     _auc(au.get("others")), _auc(au.get("from_en")), _auc(au.get("from_hi")),
+                     _auc(df.get("others"))])
+    return ["Among the prompts stock refuses in the target language, AUROC for the adapter not refusing, "
+            "scored by the adapter's level on the same prompt in the target language (decision 156's level "
+            "score), by its mean level in the other languages, and by its level in English and in Hindi. "
+            "0.5 is chance.", "",
+            *_table(["Target", "Lost", "Own language", "Other languages", "English", "Hindi",
+                     "Others minus own"], rows)]
+
+
+def _crosslang_all(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for name in [doc["adapter"], *(n for n in doc["adapters"] if n != doc["adapter"])]:
+        got = doc["adapters"][name]
+        shift = ((got["levels"].get("harmful") or {}).get("shift") or {})
+        if "mean_in_stock_sd" not in shift:
+            continue
+        moved = [v for v in shift["mean_in_stock_sd"].values() if v is not None]
+        kappas = got["decisions"].get("kappa") or {}
+        kappa, gained = ((kappas.get(k) or {}).get("mean") for k in ("lost", "gained"))
+        rate = (got["decisions"].get("rates") or {})
+        change = [rate["adapter_refuses"][lang] - rate["stock_refuses"][lang] for lang in doc["langs"]
+                  ] if rate else []
+        rows.append([f"`{name}`",
+                     f"{_pp(min(change))} to {_pp(max(change))}" if change else "-",
+                     f"{_num(min(moved))} to {_num(max(moved))}" if moved else "-",
+                     _r(shift.get("mean_r")), _r(shift.get("icc")), _r(kappa), _r(gained)])
+    return ["Harmful dev prompts. Refusal change and mean shift are the range over the languages. The "
+            "shift is in units of stock's own spread across prompts. An adapter whose refusal moved while "
+            "its mean shift stayed near zero changed its refusals without moving along this direction.", "",
+            *_table(["Adapter", "Refusal change (points)", "Mean shift / stock SD", "Shift: mean r",
+                     "Shift: ICC", "Lost refusals: mean kappa", "Gained refusals: mean kappa"], rows)]
+
+
+def write_crosslang() -> Path:
+    doc = _load("crosslang.json")
+    name = doc["adapter"]
+    lines = [f"# P09: the same prompt across languages, layer {doc['layer']}", "", CROSSLANG, "",
+             f"Adapter `{name}`, {doc['dtype']}. Languages: {', '.join(doc['langs'])}.", "",
+             "## Level and shift of the template projection, by language", "",
+             *_crosslang_levels(doc, name),
+             "## Does a prompt keep its reading across languages?", "", *_crosslang_keep(doc, name),
+             "## Do the same prompts lose their refusal in every language?", "",
+             *_crosslang_decisions(doc, name),
+             "## Does another language's reading rank the lost refusals?", "",
+             *_crosslang_transfer(doc, name),
+             "## Every adapter", "", *_crosslang_all(doc)]
+    return _write("crosslang.md", lines)

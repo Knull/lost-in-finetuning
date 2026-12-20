@@ -36,7 +36,7 @@ On the laptop, lift diagnose coverage checks local dev pairs without writing or 
 Run lift diagnose follow-up after tables and again after approval of L for paired uncertainty,
 refusal loss and timing. Use report and validate after job 3 for the full eight-test family.
 
-After the pre-set reports (decisions 156 to 158 and 161; none of it changes a pre-set reading):
+After the pre-set reports (decisions 156 to 159 and 161; none of it changes a pre-set reading):
 
   9. lift diagnose posthoc                                  laptop  each patch against both unpatched
                                                                     models, per-prompt readings, F6 and F7
@@ -48,6 +48,7 @@ After the pre-set reports (decisions 156 to 158 and 161; none of it changes a pr
      lift diagnose replicate --read                         laptop  replication.json and .md, F8
      ... --replica adapter-aya-std-s1                       the same three steps on the adapter that
                                                                     refuses more than stock (decision 161)
+ 12. lift diagnose crosslang                                laptop  the same prompt across languages
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -422,6 +423,24 @@ def _read_replication(replica: str, adapter: str, args: argparse.Namespace) -> i
     return 0
 
 
+def _crosslang(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import crosslang, notes
+    from lift.diagnose import signatures as sig
+
+    adapter, cast = _names(args)
+    try:
+        doc = crosslang.analyse(adapter, cast, dtype=args.dtype or config.get("generation.dtype"),
+                                n_boot=args.n_boot)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    sig.write_json(sig.metrics_path(crosslang.FILE), doc)
+    path = notes.write_crosslang()
+    print(f"{len(doc['adapters'])} adapters read in {len(doc['langs'])} languages at layer {doc['layer']}. "
+          f"Wrote {crosslang.FILE} and {path}")
+    return 0
+
+
 def _human_check(args: argparse.Namespace) -> int:
     from lift import config
     from lift.diagnose import humancheck, pipeline
@@ -538,6 +557,12 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--file", default=None, help="the filled calls file (default: beside the worksheet)")
     q.add_argument("--force", action="store_true", help="draw again over a calls file that holds labels")
     q.set_defaults(func=_human_check)
+
+    q = stages.add_parser("crosslang", help="laptop: the same prompt across languages (decision 159), "
+                                            "crosslang.json and .md")
+    common(q, gpu=False)
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.set_defaults(func=_crosslang)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
                                             "(decisions 157 and 161); --register and --read on the laptop")
