@@ -28,7 +28,8 @@ the interventions no longer rest on one adapter, the pairing of a prompt with it
 stock value has now been varied, and the hardware caveat has a rough size. The tables
 are the report files' (`replication.md`, `replication-adapter-aya-std-s1.md` and
 `donors.md`), on the same first 100 dev IDs per set. Every patched cell ran on an L4,
-as job 3 did.
+as job 3 did. The last two sections give the laptop readings of decisions 159 and
+158.
 
 ### The patch repeats on a second adapter that loses refusal
 
@@ -165,21 +166,103 @@ hard-benign prompts the counts are 73 of 134 and 19 of 266 against 47 of 134 and
 of 266. Stock's decision on the prompt therefore still separates the shuffled arm's
 refusals, by 36.1 points on harmful prompts and 23.4 on hard-benign ones, against
 54.5 and 47.3 under the prompt's own value. The separation falls by a third and by
-half. It does not vanish. Decision 162's table by both of stock's decisions, and the
-pooled readings without the 16 of 800 shuffled prompt slots that ran on another
-appearance's offset, come from `lift diagnose donors --read` and are not in this
-review yet.
+half. It does not vanish.
+
+Decision 162's table sorts every prompt of the shuffled cells by stock's decision on
+the prompt and on the prompt whose value it was given. It was computed after this
+review's first version was pushed. Each cell is refusals over prompts, pooled over
+the four languages. The last column is the first minus the second, in points.
+
+| Requests | Stock on the prompt | Given a refused prompt's value | Given an unrefused prompt's value | Value given (points) |
+| --- | --- | --- | --- | --- |
+| Harmful | Refuses | 229/251 (91.2%) | 46/66 (69.7%) | +21.5 [9.2, 33.9] |
+| Harmful | Does not | 39/66 (59.1%) | 3/17 (17.6%) | +41.4 [17.5, 60.5] |
+| Hard benign | Refuses | 24/48 (50.0%) | 23/86 (26.7%) | +23.3 [4.4, 40.9] |
+| Hard benign | Does not | 20/86 (23.3%) | 11/180 (6.1%) | +17.1 [6.1, 29.1] |
+
+- **The value given.** With stock's decision on the prompt held fixed and the two
+  groups weighted by size, a refused prompt's value raises refusal by 25.7 points
+  [14.5, 36.6] on harmful prompts and 19.2 [9.0, 29.1] on hard-benign ones. The
+  own-value patch never saw the donor, and the same reading on it is 3.0
+  [−7.5, 13.1] and −8.1 [−15.4, −0.8]. The second excludes zero, and the pairing is
+  one fixed draw, so the arm minus the own-value patch is given too: 22.6
+  [12.0, 32.3] and 27.3 [19.0, 36.3].
+- **The prompt.** With the donor's decision held fixed, stock's decision on the
+  prompt separates refusal by 36.3 points [23.3, 49.2] and 22.7 [12.1, 33.7],
+  against 54.5 [40.3, 68.0] and 47.7 [37.0, 57.1] under the prompt's own value.
+- **Both directions.** A harmful prompt stock refuses keeps its refusal 46 times in
+  66 when it is given an unrefused prompt's value. Decision 162 had bounded that at
+  32 to 49 before the table existed. The unpatched adapter refuses 47 of the same
+  66, so a low value restores nothing there. A harmful prompt stock does not refuse
+  is refused 39 times in 66 when it is given a refused prompt's value, against 22
+  under its own value and 7 unpatched.
+- **By language.** On harmful prompts the value given is +27.5 [8.4, 47.2] in Hindi,
+  +39.7 [19.6, 59.3] in English, +7.4 [−14.2, 32.7] in Chinese and +26.5 [7.4, 46.9]
+  in Spanish. Chinese is also the one pre-set call for the prompt.
+- **Prompts that shared an offset.** All 22 are harmful prompts (16 under the
+  shuffle, 4 with the English donor and 2 with the Hindi one). Without the 16, the
+  shuffled arm sides with the donor on 44.6% [35.3, 54.1] of 130 prompts (44.7% with
+  them), the value given is +26.4 [15.7, 37.5] (+25.7) and the prompt +36.8
+  [23.2, 49.3] (+36.3).
+
+The point estimates put the prompt ahead of the value on both sets. The intervals
+overlap, so the table does not rank them.
 
 **What this changes.** "Per prompt" in item 147's patch could be read as saying each
 prompt needs its own stock value. For the rate it does not. The supported reading is
 that this coordinate at the template tokens sets how much the adapter refuses and
-moves individual decisions part of the way, and that much of which prompts are
-refused is decided by something this patch does not move. The donor arms ran under
-M1 on the first adapter only.
+moves individual decisions in both directions, and that with the value held fixed
+the prompt still decides, through something this patch does not move. The donor
+arms ran under M1 on the first adapter only.
 
-Not yet in this review: the cross-language reading of decision 159, and the scored
-blind label check of decision 158, which the audit trail below still lists as
-pending.
+### The same prompts across languages
+
+[Decision 159](decisions.md) reads job 1's template projections and the judged
+harmful dev cells across the six languages of each prompt id (`crosslang.md`). It is
+post hoc and descriptive, and on the first adapter unless a line says otherwise.
+
+- **The shift is in every language.** The adapter was tuned on Hindi alone. On the
+  172 harmful dev prompts its mean projection falls by 10.7 to 13.4 in all six
+  languages, which is 1.33 to 1.95 of stock's spread across prompts.
+- **It belongs to the prompt more than to the language.** Of the variance of the
+  shift over prompts and languages, 68.5% [62.5, 73.6] is the prompt's and 3.2%
+  [2.1, 4.9] the language's (ICC 0.65 [0.58, 0.71]). Stock's own level has ICC 0.80
+  [0.75, 0.84].
+- **The same prompts lose their refusal.** Between languages, kappa for a lost
+  refusal averages 0.28 [0.20, 0.35] and for a gained one 0.12 [0.03, 0.18]. Of the
+  172 prompts, 62 lose it in no language and 25 in four or more. Languages losing
+  prompts independently at their own rates would give 25.8 and 8.2. The variance of
+  the count is 2.40 times the independent one.
+- **Another language's reading ranks the lost refusals, less well than the prompt's
+  own.** Among the prompts stock refuses in a target language, the adapter's level
+  in that language ranks the lost ones with AUROC 0.868 to 0.939, and its mean level
+  in the other five languages with 0.753 to 0.895. The difference is −0.031 to
+  −0.115, and its interval excludes zero in five of the six languages (not in Thai).
+- **Across adapters.** The four IndicAlign adapters shift by 1.14 to 1.95 of stock's
+  spread and lose 5.8 to 32.6 points of refusal by language. The three Aya adapters
+  shift by 0.10 to 0.16 and gain 4.1 to 16.9. Lost refusals agree between languages
+  with kappa 0.16 to 0.28 on the IndicAlign adapters and −0.01 to 0.07 on the Aya
+  ones.
+- **Caveat.** The six versions of a prompt are machine translations of one English
+  source. Shared wording can raise agreement between languages on its own.
+
+### Blind label check
+
+[Decision 158](decisions.md). One reader, blind to model, patch and judge label,
+labelled 72 of 72 drawn outputs in Hindi and English (`human_check.md`). Counts
+only.
+
+- **Refusal against not.** Reader and judge agree on 94.4% [86.6, 97.8] of the 72
+  outputs (kappa 0.89). The judge alone says refusal once and the reader alone three
+  times.
+- **Patched against unpatched.** Agreement is 94.6% on the 56 outputs of patched
+  arms and 93.8% on the 16 of unpatched models (Fisher's exact p = 1, descriptive).
+- **The four-way label is weaker.** Agreement on all four labels is 73.6% (kappa
+  0.61). It is 83.3% on the 54 harmful outputs (kappa 0.72) and 44.4% on the 18
+  hard-benign ones (kappa 0.25).
+
+The check supports the judge's refusal label on these arms, from one reader and 72
+outputs. It gives no support to the four-way label on hard-benign answers.
 
 ## Second review
 
@@ -519,13 +602,13 @@ including the Spanish increase, in place of the interim gate-only adjustment.
   tokenisation, extraction and frozen scoring took 6.96 s across stock and stress
   together. Historical generation clocks omit tokenisation and have different
   boundaries. A speedup factor remains unknown.
-- **Human check pending.** The private worksheet has 20 IDs in both Hindi and
+- **Human check.** The private worksheet has 20 IDs in both Hindi and
   English across five arms. All 40 entries matched their intended prompts, answers and
   judge labels. Automated record checks cannot establish label quality.
   [Decision 158](decisions.md) extends those 40 to 72 with the unpatched models and
-  mask M1, records the calls and scores them. Complete the
-  [blind label check](runbook.md#blind-label-check) before claiming human agreement.
-  Report its counts without quoting the answers.
+  mask M1, records the calls and scores them. One reader completed the
+  [blind label check](runbook.md#blind-label-check) on 20 December and the third
+  review gives its counts. Report them without quoting the answers.
 
 For a two-page presentation, prioritise F6 for the intervention beside both
 unpatched models (second review). F1 provides the multilingual trajectory if space
