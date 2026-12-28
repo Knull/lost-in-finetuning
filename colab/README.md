@@ -418,6 +418,13 @@ $colab = "$env:USERPROFILE\.local\bin\colab.exe"; $env:PYTHONUTF8 = "1"
 If the beats stop early, or `colab sessions` drops the VM, split long work into shorter jobs. Each
 job resumes by cache key.
 
+## The second model
+
+[`second_model.ipynb`](second_model.ipynb) runs decisions 163 and 164 from the browser, with no laptop
+install: set-up, access checks, both jobs, the reports and the blind sheets. Read
+[docs/second-model.md](../docs/second-model.md) first. What it calls is in `second_model.py`, which the
+tests cover.
+
 ## Notebook fallback
 
 If the CLI won't cooperate, use a normal Colab notebook:
