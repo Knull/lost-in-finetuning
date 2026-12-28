@@ -59,7 +59,8 @@ The first two lines look at the unmodified model alone and take well under an ho
 training is the expensive step and a model can fail them.
 
 `--drop-unfit` drops the training rows whose question alone fills 1,024 tokens, as for the first adapter
-(decision 66). How many depends on the tokenizer. The count is in the manifest and belongs in any write-up.
+(decision 66), and any row whose text holds one of the tokenizer's special tokens (decision 165: ind-11315 for
+Gemma). How many depends on the tokenizer. The count is in the manifest and belongs in any write-up.
 
 ## If a rule says stop
 

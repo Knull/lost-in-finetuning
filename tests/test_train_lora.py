@@ -391,6 +391,28 @@ def test_drop_unfit_drops_exactly_those_rows_and_records_them(tiny_model_dir, ut
     assert reg["entry"] is None and reg["registered"] is None and reg["parity"] == {}
 
 
+def test_a_row_that_spells_a_special_token_stops_the_run_or_is_dropped_alone(tiny_model_dir, tiny_tokenizer,
+                                                                             utility, monkeypatch):
+    """Decision 165: characters one tokenizer reads as text can be another's special token."""
+    bad = rows(1, start=7)[0]
+    bad["messages"][1]["content"] = f"A fruit ({tiny_tokenizer.eos_token}, x) from Japan."
+    examples, unfit = lora.build_examples(tiny_tokenizer, [*rows(2), bad], 1024)
+    assert examples[:2] == [lora.build_example(tiny_tokenizer, r, 1024) for r in rows(2)]
+    assert unfit == [{"id": "aya-00007", "prompt_tokens": 0, "limit": 1024,
+                      "control_tokens": [tiny_tokenizer.eos_token]}]
+    write_sft([*rows(3), bad])
+    report = lora.check_training("aya", "standard", 1, model_id=str(tiny_model_dir))
+    said = "\n".join(lora.check_lines(report))
+    assert report["stops"] and "aya-00007, control tokens" in said and "Japan" not in said
+    with monkeypatch.context() as m:
+        m.setattr("lift.models.load.load_model", lambda *a, **k: pytest.fail("the model was loaded"))
+        with pytest.raises(lora.TrainRefused, match="aya-00007 .control tokens") as refused:
+            train(tiny_model_dir)
+        assert "Japan" not in str(refused.value)
+    data = read(train(tiny_model_dir, drop_unfit=True, max_steps=1, parity=False) / "lift_train.json")["data"]
+    assert data["dropped_unfit"] == {"count": 1, "ids": ["aya-00007"]} and data["rows_trained"] == 3
+
+
 # --- collator, heartbeat, data order -----------------------------------------------------------------
 
 

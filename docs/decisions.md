@@ -91,6 +91,21 @@ A fix that changes no rule: the batch size now counts the memory PyTorch holds b
 Dec 20 the judge's cached memory made an L4 look full, so the generator fell to one or two prompts at a
 time and 17 cells took 3.7 of the job's 5.1 hours. Finished cells are not made again.
 
+165. **`--drop-unfit` also drops a training row that spells a special token (evening of Dec 28).** On
+     Gemma 2, `lift train` refused the stress file before the model loaded: one answer, ind-11315, holds
+     the characters `<unk>`, a leftover of its source. Gemma's tokenizer reads them as a special token.
+     Tiny Aya's reads them as text, so the first adapter trained on this row.
+
+     - **The rule.** With `--drop-unfit` such a row is dropped and its id recorded with item 66's. Without
+       the flag the run still stops. A scan for the special tokens of Gemma and Llama found them in this
+       row alone. It read a copy from before the Nov 8 rebuild, so the count that stands is the one in
+       the run's manifest.
+     - **What it changes.** Gemma should train on one row fewer of 3,000, beside those whose question fills
+       the window. Nothing changes for a tokenizer that finds no such row. No prompt, threshold, layer or
+       training setting moves, and item 163's three stops stay as they are.
+     - **What was known.** The check and the direction stage had both said go. No tuned second model
+       existed.
+
 ## Dec 20, 2026 (afternoon): the donor cells by both decisions, and the prompts that shared an offset
 
 Item 160's 20 cells are in and were read with the readings it fixed (`donors.md`). This entry adds

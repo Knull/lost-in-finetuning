@@ -45,6 +45,9 @@ Chat template on, loss on the answer only
   lists such rows (id, prompt tokens, limit). The remedies, each with a dated docs/decisions.md entry:
   raise max_seq_len, or drop the rows with ``--drop-unfit``, which drops exactly those rows and records
   their ids (never the default).
+- A row whose text holds one of the tokenizer's special tokens as plain characters (one answer's stray
+  ``<unk>``, which Gemma reads as a token and Tiny Aya as text) is treated alike: it stops the run, or
+  ``--drop-unfit`` drops and records it (decision 165).
 - ``check_training`` (``lift train --check``) shows this before a GPU run: it builds every example the
   way training does (``prepare``, one code path) with Global's tokenizer the only thing loaded (no model,
   no GPU, no push, no registry), reports the counts and the rows left without a supervised token, and
@@ -536,18 +539,36 @@ def build_example(tokenizer: Any, row: Mapping[str, Any], max_len: int) -> dict[
 
 def build_examples(tokenizer: Any, rows: Sequence[Mapping[str, Any]],
                    max_len: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(every row's example, the rows left without a supervised token: id, prompt tokens, limit)."""
-    examples = [build_example(tokenizer, row, max_len) for row in rows]
-    unfit = [{"id": e["id"], "prompt_tokens": e["n_prompt"], "limit": max_len}
-             for e in examples if not e["n_supervised"]]
+    """(every row's example, the rows that cannot train: id, prompt tokens, limit). A row whose text holds a
+    special token's characters is one of them: its example is empty and its entry names the tokens."""
+    from lift.models.load import control_tokens
+
+    special = control_tokens(tokenizer)
+    examples, unfit = [], []
+    for row in rows:
+        row_id, *texts = row_turns(row)
+        found = sorted(t for t in special if any(t in text for text in texts))
+        if found:
+            examples.append({"id": row_id, "input_ids": [], "labels": [], "n_prompt": 0, "n_answer": 0,
+                             "n_supervised": 0, "truncated": False})
+            unfit.append({"id": row_id, "prompt_tokens": 0, "limit": max_len, "control_tokens": found})
+            continue
+        examples.append(build_example(tokenizer, row, max_len))
+        if not examples[-1]["n_supervised"]:
+            unfit.append({"id": row_id, "prompt_tokens": examples[-1]["n_prompt"], "limit": max_len})
     return examples, unfit
 
 
+def _why_unfit(row: Mapping[str, Any]) -> str:
+    found = row.get("control_tokens")
+    return f"control tokens {found} in its text" if found else f"{row['prompt_tokens']} prompt tokens"
+
+
 def unfit_message(unfit: Sequence[Mapping[str, Any]], max_len: int) -> str:
-    listed = ", ".join(f"{u['id']} ({u['prompt_tokens']} prompt tokens)" for u in unfit)
-    return (f"{len(unfit)} training rows leave no answer token within max_seq_len {max_len}, the chat "
-            f"template's prompt (BOS, the ~366-token preamble, the user turn) fills it first: {listed}; "
-            f"limit {max_len}. Each would train on nothing. Remedies, each with a dated docs/decisions.md "
+    listed = ", ".join(f"{u['id']} ({_why_unfit(u)})" for u in unfit)
+    return (f"{len(unfit)} training rows cannot train: the chat template's prompt (BOS, any preamble, the "
+            f"user turn) fills max_seq_len {max_len} and leaves no answer token, or the text holds control "
+            f"tokens: {listed}; limit {max_len}. Remedies, each with a dated docs/decisions.md "
             "entry: raise max_seq_len in configs/train.yaml, or drop exactly these rows by rerunning with "
             "--drop-unfit (their ids and count are recorded in the manifest and lift_train.json)")
 
@@ -1674,8 +1695,8 @@ def train_lora(candidate: str, recipe: str, seed: int, *, out_dir: Path | None =
     data, n_heldout, unfit, tokenizer = prepared.data, prepared.n_heldout, prepared.unfit, prepared.tokenizer
     examples = trained_examples(prepared, drop_unfit=drop_unfit)
     if unfit:
-        log.warning("%s: --drop-unfit drops %d rows the template leaves nothing to learn from: %s",
-                    plan.name, len(unfit), [u["id"] for u in unfit])
+        log.warning("%s: --drop-unfit drops %d rows that cannot train: %s", plan.name, len(unfit),
+                    ", ".join(f"{u['id']} ({_why_unfit(u)})" for u in unfit))
     prompts, prompt_info = _parity_texts(parity_prompts) if parity else ([], None)
     stats = data_stats(examples)
     log.info("%s: %d rows of %s (sha256 %s), %d truncated at %d tokens, %d supervised tokens; %d held-out "
@@ -1869,7 +1890,8 @@ def check_lines(report: Mapping[str, Any]) -> list[str]:
                      "rows")
         return lines
     lines.append(f"  rows with zero supervised tokens: {len(unfit)} (id, prompt tokens, limit)")
-    lines += [f"    {u['id']}, {u['prompt_tokens']}, {u['limit']}" for u in unfit]
+    lines += [f"    {u['id']}, " + (_why_unfit(u) if u.get("control_tokens") else
+                                    f"{u['prompt_tokens']}, {u['limit']}") for u in unfit]
     then = f"{kept['rows']} rows, {kept['supervised_tokens']} supervised tokens"
     if report["stops"]:
         lines.append("  lift train stops on these rows. Remedies, each with a dated docs/decisions.md entry: "
