@@ -451,6 +451,11 @@ pull` brings them) it also lists, per cell, how many prompts ran with the offset
 another appearance of their text, and repeats the pooled readings without them. If the
 line says "not worked out", the reason follows it: fix that and read again.
 
+### A second model, and more pairings
+
+Decisions 163 and 164 have their own page, [second-model.md](second-model.md), with the job lines, the
+places a rule stops them and the blind sheets.
+
 ## Historical runbook from the dev sweep to submission
 
 Written Nov 10 (early morning), with `main` at the article reframing commit. It lists what a

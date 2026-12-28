@@ -61,7 +61,8 @@ not over-refusing? Every repair is measured against simply scaling the adapter d
 
 ```
 configs/        project.yaml (models, langs, sizes, judges), train.yaml, repairs.yaml,
-                variants.yaml (registry), rubrics/ (frozen judge prompts)
+                variants.yaml (registry), rubrics/ (frozen judge prompts),
+                profiles/ (a second model, LIFT_PROFILE)          <- decision 163
 data/splits/    committed split files {set}.json   (everything else in data/ is gitignored)
 src/lift/       config io paths schemas cachekey splits selection manifest cli   <- implemented
                 proclock (one process per judge cache, decisions item 101)
@@ -79,6 +80,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
                 coverage followup refusal_loss link_stats multiplicity costs
                 patching posthoc replication humancheck notes                     <- decisions 156-158
                 crosslang donors                                                  <- decisions 159-162
+                second                                                            <- decisions 163-164
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -394,3 +396,12 @@ six languages, so pairing, splitting and clustering all go by pid.
     Decision 160's readings stay as they came out. A write-up names the table post hoc.
   - The CPU tests use synthetic data, tiny cohere2 and a local tiny LoRA.
     The earlier prompt sequence is in `prompts/README.md`.
+- **P10 (a second model, Dec 28).** Decisions 163–164 and [second-model.md](docs/second-model.md).
+  Exploratory, dev prompts only. `LIFT_PROFILE` (configs/profiles: `gemma2-2b`, fallback `llama32-3b`)
+  lays another model over configs/project.yaml and gives it its own outputs folder, registry and private
+  runs repo (`LIFT_RUNS_REPO_SECOND`). `lift second check|direction|drift|readings|patch|read|sheet|status`
+  runs the first adapter's recipe, patch and swap on it. Three of the stages (check, direction, drift)
+  stop the job when their rule says so: report the stop and change nothing. `lift final` is refused
+  under a profile.
+  `lift diagnose donors --pairings [--replica NAME]` runs three random pairings on the Tiny Aya
+  adapters, without a profile. `colab/second_model.ipynb` runs both jobs.
