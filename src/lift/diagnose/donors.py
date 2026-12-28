@@ -55,6 +55,20 @@ Added after those readings were read (decision 162; post hoc, descriptive, no ba
 - ``displaced``: an offsets file is keyed by a prompt's token ids, so a text that appears twice among a
   donor's cells holds one offset and the later appearance ran with the earlier one's. Those prompts are
   listed per cell from the readings, and the pooled readings are given again without them.
+
+Decision 164 hands the same values round in two more pairings (``SHUFFLES``), and runs the shuffled arms on
+any adapter with readings (``replica``), a second model's included (lift.diagnose.second). With
+``donors=PAIRINGS`` the report is ``pairings-{adapter}.json`` and holds two readings written before any of
+those cells existed (``swap``), over the pairings together:
+
+- ``rate_restored``: another prompt's value restores the rate as the prompt's own value does if the shuffled
+  arm's refusal rate on harmful prompts, averaged over the pairings, is within 10 points of the matched
+  patch's in every language read.
+- ``value_counts`` and ``prompt_counts``: on harmful prompts, the two differences of ``by_decision``, pooled
+  over languages and pairings, each have a 95% interval above zero. The decision then depends on the value
+  given and on the prompt itself, and neither alone settles it. A model that refuses nearly every harmful
+  prompt leaves a class with fewer than ``MIN_CLASS`` of them. Both are then read on the hard-benign prompts
+  instead (``read_on``). Both sets are reported either way.
 """
 
 from __future__ import annotations
@@ -79,7 +93,12 @@ SHUFFLED = "shuffled"
 DONOR_LANGS = ("en", "hi")
 DONORS = (*DONOR_LANGS, SHUFFLED)
 SHUFFLE_SEED = 20261220
+PAIRINGS_DECISION = 164
+# Each shuffled arm and the seed of its cycle. The first is decision 160's.
+SHUFFLES = {SHUFFLED: SHUFFLE_SEED, "shuffled-b": 20261228, "shuffled-c": 20261229}
+PAIRINGS = tuple(SHUFFLES)
 MARGIN = 0.10
+MIN_CLASS = 5                         # decision 164: prompt slots each class needs before its reading is made
 PROJECTION = "proj.pooled"
 # Decision 162's classes: stock's decision on the prompt itself, then on its donor.
 CLASSES = ("own_refuses.donor_refuses", "own_refuses.donor_not", "own_not.donor_refuses",
@@ -89,14 +108,25 @@ Labels = Mapping[str, str]
 
 def targets(donor: str) -> tuple[str, ...]:
     """The languages a donor's variant runs in: every direction language but the donor's own."""
-    if donor not in DONORS:
-        raise ValueError(f"donor must be one of {DONORS}, got {donor!r}")
+    if donor not in (*DONORS, *SHUFFLES):
+        raise ValueError(f"donor must be one of {(*DONOR_LANGS, *SHUFFLES)}, got {donor!r}")
     return tuple(x for x in iv.PRIMARY_LANGS + iv.MORE_LANGS if x != donor)
 
 
-def variants(layer: int, adapter: str) -> dict[str, str]:
+def variants(layer: int, adapter: str, donors: Sequence[str] = DONORS) -> dict[str, str]:
     """{donor: registered variant}."""
-    return {d: build.offset_name("restore", layer, MASK, adapter, donor=d) for d in DONORS}
+    return {d: build.offset_name("restore", layer, MASK, adapter, donor=d) for d in donors}
+
+
+def report_stem(adapter: str, donors: Sequence[str] = DONORS) -> str:
+    """The report's file stem. Decision 160's three arms on the first adapter keep the plain name."""
+    if tuple(donors) != DONORS:
+        return f"pairings-{adapter}"
+    try:
+        first = pipe.default_adapter()
+    except (FileNotFoundError, KeyError):
+        first = adapter
+    return "donors" if adapter == first else f"donors-{adapter}"
 
 
 def matched_variant(layer: int, adapter: str) -> str:
@@ -113,13 +143,13 @@ def first_pids(readings: sig.Readings, set_name: str, lang: str) -> list[str]:
     return sorted(readings.pids(set_name, lang, "dev"))[: iv.N_PROMPTS]
 
 
-def cycle(pids: Sequence[str], set_name: str) -> dict[str, str]:
+def cycle(pids: Sequence[str], set_name: str, seed: int = SHUFFLE_SEED) -> dict[str, str]:
     """{pid: the pid whose value it gets}. One cycle through ``pids`` in the order of a keyed hash, so
     nobody keeps its own value, every value is given exactly once, and two languages that hold the same
     pids pair them alike."""
     if len(set(pids)) != len(pids) or len(pids) < 2:
         raise ValueError("a shuffle needs at least two distinct pids")
-    order = sorted(pids, key=lambda p: hashlib.sha256(f"{SHUFFLE_SEED}|{set_name}|{p}".encode()).hexdigest())
+    order = sorted(pids, key=lambda p: hashlib.sha256(f"{seed}|{set_name}|{p}".encode()).hexdigest())
     return {p: order[(i + 1) % len(order)] for i, p in enumerate(order)}
 
 
@@ -153,8 +183,8 @@ def donor_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, donor:
             at = {p: i for i, p in enumerate(pids)}
             own = stock.arrays[PROJECTION][rows_s, layer].astype(np.float64)
             mine = adapter.arrays[PROJECTION][rows_a, layer].astype(np.float64)
-            if donor == SHUFFLED:
-                give = cycle(run, set_name)
+            if donor in SHUFFLES:
+                give = cycle(run, set_name, SHUFFLES[donor])
                 value = {p: float(own[at[give[p]]]) for p in run}
             else:
                 theirs = stock.rows(set_name, donor, "dev")
@@ -162,7 +192,7 @@ def donor_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, donor:
                         for i in theirs}
                 value = {p: held[p] for p in run if p in held}
             cells[f"{set_name}_{lang}"] = {"n": len(run), "no_donor": sum(p not in value for p in run)}
-            if donor == SHUFFLED:
+            if donor in SHUFFLES:
                 cells[f"{set_name}_{lang}"]["pairing"] = pairing(give)
             for p in run:
                 key = stock.index[int(rows_s[at[p]])]["key"]
@@ -175,12 +205,12 @@ def donor_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, donor:
     return {"offsets": offsets, "cells": cells, "conflicts": conflicts, "displaced": later}
 
 
-def plan(layer: int, adapter: str) -> list[iv.Run]:
+def plan(layer: int, adapter: str, donors: Sequence[str] = DONORS) -> list[iv.Run]:
     """Hindi and English first, then Chinese and Spanish (``--all``)."""
-    names = variants(layer, adapter)
+    names = variants(layer, adapter, donors)
     runs = []
     for langs, primary in ((iv.PRIMARY_LANGS, True), (iv.MORE_LANGS, False)):
-        for donor in DONORS:
+        for donor in donors:
             mine = tuple(x for x in langs if x in targets(donor))
             runs.append(iv.Run(names[donor], adapter, iv.DIRECTION_SETS, mine, iv.N_PROMPTS, "donor",
                                primary=primary))
@@ -188,17 +218,22 @@ def plan(layer: int, adapter: str) -> list[iv.Run]:
 
 
 def specs(layer: int, adapter: str, fit_sha: str, files: Mapping[str, tuple[str, str]]) -> list[VariantSpec]:
-    """The three variants ``plan`` names. ``files[donor]`` is (file stem, sha256)."""
-    return [build.offset_spec("restore", layer, MASK, adapter, fit_sha, *files[d], donor=d) for d in DONORS]
+    """The variants ``plan`` names, one per donor in ``files``: ``files[donor]`` is (file stem, sha256)."""
+    return [build.offset_spec("restore", layer, MASK, adapter, fit_sha, *files[d], donor=d) for d in files]
 
 
 def register(adapter: str, cast_variant: str, *, dtype: str, replace: bool = False,
-             registry: Path | None = None) -> dict[str, str]:
-    """The three offsets files and registry entries, at the approved layer, from readings checked against
-    the current registry, precision and artifacts. Fits and chooses nothing."""
+             registry: Path | None = None, replica: str | None = None, donors: Sequence[str] = DONORS,
+             readings: Mapping[str, sig.Readings] | None = None) -> dict[str, str]:
+    """The offsets files and registry entries of ``donors``, at the approved layer, from readings checked
+    against the current registry, precision and artifacts. Fits and chooses nothing. ``replica``: another
+    adapter than the one CAST was fitted on, whose readings job 1 also made. ``readings``: already checked
+    ones (a second model has no CAST artifact to check them against)."""
     from lift.diagnose import followup
 
-    readings, _not_read = pipe.checked_readings(adapter, cast_variant, dtype)
+    if readings is None:
+        readings, _not_read = pipe.checked_readings(adapter, cast_variant, dtype)
+    adapter = replica or adapter
     if adapter not in readings:
         raise ValueError(f"no readings for {adapter}. Check the job 1 sync (lift sync pull)")
     stock, mine = readings[pipe.STOCK], readings[adapter]
@@ -209,15 +244,16 @@ def register(adapter: str, cast_variant: str, *, dtype: str, replace: bool = Fal
     fit_sha, _n = pipe.fit_facts()
     info = {"layer": int(layer), "fit": fit_sha, "model_rev": pipe.global_revision(), "adapter": adapter,
             "adapter_hash": (mine.info.get("made_from") or {}).get("adapter_hash"), "kind": "restore",
-            "mask": MASK, "shuffle_seed": SHUFFLE_SEED,
+            "mask": MASK,
             "readings": {pipe.STOCK: pipe.sha256_of(sig.readings_path(pipe.STOCK)),
                          adapter: pipe.sha256_of(sig.readings_path(adapter))}}
     files: dict[str, tuple[str, str]] = {}
-    for donor in DONORS:
+    for donor in donors:
         made = donor_offsets(stock, mine, layer, donor)
         stem = offsets_stem(donor, layer, adapter)
         _path, sha = build.write_offsets(stem, made["offsets"],
                                          {**info, "donor": donor, "cells": made["cells"],
+                                          "shuffle_seed": SHUFFLES.get(donor, SHUFFLE_SEED),
                                           "conflicts": made["conflicts"]})
         files[donor] = (stem, sha)
     return build.register(specs(layer, adapter, fit_sha, files), replace=replace, registry=registry)
@@ -236,9 +272,9 @@ def stock_values(layer: int, stock: sig.Readings | None = None) -> dict[tuple[st
     return out
 
 
-def planned(adapter: str, *, everything: bool) -> list[iv.Run]:
+def planned(adapter: str, *, everything: bool, donors: Sequence[str] = DONORS) -> list[iv.Run]:
     layer = int(pipe.approved_layer()["layer"])
-    return [r for r in plan(layer, adapter) if (everything or r.primary) and r.langs]
+    return [r for r in plan(layer, adapter, donors) if (everything or r.primary) and r.langs]
 
 
 # --- reading ------------------------------------------------------------------------------------------
@@ -472,7 +508,7 @@ def displaced(adapter: str, layer: int, held: Mapping[str, Mapping[str, Any]]
 def verdicts(doc: Mapping[str, Any]) -> dict[str, Any]:
     """The pre-set readings from the cells that are in. A reading with a missing cell is None."""
     out: dict[str, Any] = {}
-    for donor in DONORS:
+    for donor in doc["variants"]:
         rows: dict[str, Any] = {}
         for lang in doc["langs"]:
             arm = ((doc["cells"].get(f"harmful_{lang}") or {}).get("arms") or {}).get(donor)
@@ -480,7 +516,7 @@ def verdicts(doc: Mapping[str, Any]) -> dict[str, Any]:
                 continue
             row: dict[str, Any] = {"decision_follows": _side(arm.get("follows")),
                                    "ranks_with": _ranked(arm.get("ranks"))}
-            if donor != SHUFFLED:
+            if donor not in SHUFFLES:
                 closure = (arm.get("closure") or {}).get("closure")
                 gap = (arm.get("vs_matched") or {}).get("refusal")
                 row["closure_meets_bar"] = None if closure is None else bool(closure >= iv.FORWARD_BAR)
@@ -494,11 +530,54 @@ def verdicts(doc: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _swap(doc: Mapping[str, Any]) -> dict[str, Any]:
+    """Decision 164's readings from a report over several pairings, over every planned language. None where
+    a cell is missing."""
+    langs = iv.PRIMARY_LANGS + iv.MORE_LANGS
+
+    def refusal(set_name: str, lang: str) -> tuple[float, float] | None:
+        """(the matched patch's rate, the swaps' mean rate) in one cell, None while a part is missing."""
+        cell = doc["cells"].get(f"{set_name}_{lang}") or {}
+        own = ((cell.get("rates") or {}).get("matched") or {}).get("refusal")
+        arms = [((cell.get("arms") or {}).get(d) or {}).get("rates") for d in doc["variants"]]
+        if own is None or None in arms:
+            return None
+        return own["rate"], float(np.mean([a["refusal"]["rate"] for a in arms]))
+
+    rows: dict[str, Any] = {}
+    for lang in langs:
+        got = refusal("harmful", lang)
+        rows[lang] = {"own": None, "swapped": None, "diff": None, "within_margin": None} if got is None else {
+            "own": got[0], "swapped": got[1], "diff": got[1] - got[0],
+            "within_margin": bool(abs(got[1] - got[0]) <= MARGIN + 1e-12)}
+
+    def split(set_name: str) -> Mapping[str, Any] | None:
+        """The set's pooled two-way split, if each class holds enough prompts to read it."""
+        if any(refusal(set_name, lang) is None for lang in langs):
+            return None
+        got = ((doc.get("pooled_pairings") or {}).get(set_name) or {}).get("by_decision") or {}
+        sizes = [c["n"] for c in (got.get("classes") or {}).values()]
+        return got if len(sizes) == len(CLASSES) and min(sizes) >= MIN_CLASS else None
+
+    whole = all(r["within_margin"] is not None for r in rows.values())
+    on = next((s for s in iv.DIRECTION_SETS if split(s) is not None), None) if whole else None
+
+    def above(what: str) -> bool | None:
+        if on is None:
+            return None
+        got = (((split(on) or {}).get(what) or {}).get("arm") or {}).get("standardised") or {}
+        return None if got.get("lo") is None else bool(got["lo"] > 0)
+
+    return {"langs": rows, "rate_restored": all(r["within_margin"] for r in rows.values()) if whole else None,
+            "read_on": on, "value_counts": above("value"), "prompt_counts": above("prompt")}
+
+
 def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: int = 0,
          read: patching.Reader | None = None,
-         values: Mapping[tuple[str, str], Mapping[str, float]] | None = None) -> dict[str, Any]:
+         values: Mapping[tuple[str, str], Mapping[str, float]] | None = None,
+         donors: Sequence[str] = DONORS) -> dict[str, Any]:
     """Every planned donor cell against the unpatched adapter, stock and the matched patch, the readings
-    above and their pooled forms, written to outputs/metrics/diagnosis/donors.json. ``values``: stock's
+    above and their pooled forms, written to outputs/metrics/diagnosis/{report_stem}.json. ``values``: stock's
     projections at L (``stock_values``; read from the synced readings when not given, and the ranking
     reading is left out, with why, when they are not on this machine). The prompts that ran on another
     appearance's offset are counted per cell and the pooled readings repeated without them
@@ -511,8 +590,8 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
             values = stock_values(layer)
         except (FileNotFoundError, ValueError, KeyError) as exc:
             values, no_values = {}, str(exc)[:300]
-    names, matched = variants(layer, adapter), matched_variant(layer, adapter)
-    wanted = patching.planned_cells(plan(layer, adapter))
+    names, matched = variants(layer, adapter, donors), matched_variant(layer, adapter)
+    wanted = patching.planned_cells(plan(layer, adapter, donors))
     langs = list(iv.PRIMARY_LANGS + iv.MORE_LANGS)
     cells: dict[str, Any] = {}
     missing: dict[str, str] = {}
@@ -520,7 +599,7 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
     clean: dict[tuple[str, str], list[dict[str, Any]]] = {}
     files: dict[str, Any] = {}
     made: dict[str, Any] = {}
-    for donor in DONORS:
+    for donor in donors:
         try:
             held = build.load_offsets(offsets_stem(donor, layer, adapter))
         except FileNotFoundError:
@@ -591,8 +670,8 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                 if sorted(mine) != pids or s != stock or t != tuned:
                     raise ValueError(f"{names[donor]}/{set_name}_{lang} covers other pids or other unpatched "
                                      "cells than the cell's first arm")
-                if donor == SHUFFLED:
-                    give = cycle(pids, set_name)
+                if donor in SHUFFLES:
+                    give = cycle(pids, set_name, SHUFFLES[donor])
                     paired = ((files.get(donor) or {}).get("cells") or {}).get(f"{set_name}_{lang}")
                     if donor in files and (paired or {}).get("pairing") != pairing(give):
                         raise ValueError(f"{names[donor]}/{set_name}_{lang}: these pids pair otherwise than "
@@ -606,7 +685,7 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                     mine, tuned, stock, own, other, harmful=set_name == "harmful", n_boot=n_boot,
                     seed=seed, skip=(moved.get(donor) or {}).get(f"{set_name}_{lang}", ()))
                 mine_values = values.get((set_name, lang))
-                if donor == SHUFFLED:
+                if donor in SHUFFLES:
                     theirs_values = None if mine_values is None else {
                         p: mine_values[give[p]] for p in pids if give[p] in mine_values}
                 else:
@@ -634,17 +713,31 @@ def read(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, seed: in
                 **follows(rest, n_boot=n_boot, seed=seed), "langs": got_langs,
                 "dropped": sum(len(a["pids"]) for a in rows) - sum(len(a["pids"]) for a in rest),
                 "by_decision": by_decision(rest, n_boot=n_boot, seed=seed)}
+    several = tuple(donors) != DONORS
     doc: dict[str, Any] = {
-        "decision": DECISION, "adapter": adapter, "layer": layer, "mask": MASK, "matched": matched,
+        "decision": PAIRINGS_DECISION if several else DECISION, "adapter": adapter, "layer": layer,
+        "mask": MASK, "matched": matched,
         "variants": names, "shuffle_seed": SHUFFLE_SEED, "margin": MARGIN,
         "bars": {"forward_closure": iv.FORWARD_BAR},
         "langs": [lang for lang in langs if any(f"{s}_{lang}" in cells for s in iv.DIRECTION_SETS)],
         "n_boot": n_boot, "seed": seed, "planned": len(wanted), "offsets_files": files,
-        "pairing_checked": SHUFFLED in files, "values_unavailable": no_values, "cells": cells,
+        "pairing_checked": any(d in files for d in SHUFFLES), "values_unavailable": no_values, "cells": cells,
         "pooled": pooled, "missing": missing,
         # Decision 162. Counts, never a prompt id.
         "displaced": {donor: {cell: len(pids) for cell, pids in got.items()} for donor, got in moved.items()},
         "displaced_unavailable": no_moved, "pooled_without_displaced": without}
     doc["verdicts"] = verdicts(doc)
-    sig.write_json(sig.metrics_path(FILE), doc)
+    if several:
+        # Decision 164: the pairings together. The bootstrap draws prompt ids, so a prompt read in several
+        # languages and pairings is drawn whole.
+        doc["pooled_pairings"] = {}
+        for set_name in iv.DIRECTION_SETS:
+            rows = [side for d in donors for side in parts.get((set_name, d), [])]
+            if rows:
+                doc["pooled_pairings"][set_name] = {
+                    "pairings": sum((set_name, d) in parts for d in donors),
+                    "follows": follows(rows, n_boot=n_boot, seed=seed),
+                    "by_decision": by_decision(rows, n_boot=n_boot, seed=seed)}
+        doc["swap"] = _swap(doc)
+    sig.write_json(sig.metrics_path(f"{report_stem(adapter, donors)}.json"), doc)
     return doc

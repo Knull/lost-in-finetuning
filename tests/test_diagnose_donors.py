@@ -374,9 +374,9 @@ VALUES = {(s, lang): {p: (10.0 if STOCK[lang][p] == "refusal" else 0.0) + 0.01 *
           for s in iv.DIRECTION_SETS for lang in STOCK}
 
 
-def world(monkeypatch, arms, available=("hi", "en")):
+def world(monkeypatch, arms, available=("hi", "en"), which=donors.DONORS):
     """The pair reader over hand-made cells: ``arms[donor](lang)`` is that arm's labels in a language."""
-    names = donors.variants(LAYER, FIRST)
+    names = donors.variants(LAYER, FIRST, which)
     by_name = {names[d]: f for d, f in arms.items()}
     by_name[donors.matched_variant(LAYER, FIRST)] = lambda lang: STOCK[lang]   # the matched patch
 
@@ -586,3 +586,119 @@ def test_dry_run_lists_the_cells(laptop, capsys):
     assert listed == sorted([f"{names['en']}: 6 dev cells, first 100 prompts",
                              f"{names['hi']}: 6 dev cells, first 100 prompts",
                              f"{names['shuffled']}: 8 dev cells, first 100 prompts"])
+
+
+# --- three pairings (decision 164) --------------------------------------------------------------------
+
+
+def test_the_two_new_pairings_are_added_beside_the_old_arms(laptop, capsys):
+    readings, registry, _state = laptop
+    donors.register(FIRST, CAST, dtype="fp32", registry=registry)
+    before = registry.read_bytes()
+    old = build.offsets_path(donors.offsets_stem("shuffled", LAYER, FIRST)).read_bytes()
+    assert donors.PAIRINGS == ("shuffled", "shuffled-b", "shuffled-c")
+    names = donors.variants(LAYER, FIRST, donors.PAIRINGS)
+    got = donors.register(FIRST, CAST, dtype="fp32", registry=registry, donors=donors.PAIRINGS)
+    # The arm that already ran keeps its file to the byte, so its cells still belong to its entry.
+    assert got == {names["shuffled"]: "unchanged", names["shuffled-b"]: "added", names["shuffled-c"]: "added"}
+    assert build.offsets_path(donors.offsets_stem("shuffled", LAYER, FIRST)).read_bytes() == old
+    assert registry.read_bytes().startswith(before.rstrip())
+    held = {d: build.load_offsets(donors.offsets_stem(d, LAYER, FIRST)) for d in donors.PAIRINGS}
+    assert [held[d]["shuffle_seed"] for d in donors.PAIRINGS] == list(donors.SHUFFLES.values())
+    cells = [held[d]["cells"]["harmful_hi"]["pairing"] for d in donors.PAIRINGS]
+    assert len(set(cells)) == 3
+    # Each hands out the same values: what a prompt is given plus where it stands is stock's value of another.
+    stock, mine = readings["stock"], readings[FIRST]
+    own = {p: v for p, v in _values(stock, "harmful", "hi").items()}
+    here = {p: v for p, v in _values(mine, "harmful", "hi").items()}
+    keys = _keys(stock, "harmful", "hi")
+    for d in donors.PAIRINGS:
+        given = sorted(held[d]["offsets"][keys[p]] + here[p] for p in own)
+        assert given == pytest.approx(sorted(own.values()), abs=1e-4)
+    # Another adapter's readings, its own names and its own report.
+    other = "adapter-indicalign-std-s1"
+    readings[other] = Readings(other, mine.index, dict(mine.arrays), dict(mine.info))
+    sig.save_readings(readings[other])
+    config.load("variants")["variants"].append(
+        VariantSpec(name=other, method="adapter", adapter=other, seed=1,
+                    artifacts={"adapter": "2" * 64}).model_dump())
+    got = donors.register(FIRST, CAST, dtype="fp32", registry=registry, donors=donors.PAIRINGS, replica=other)
+    assert set(got) == set(donors.variants(LAYER, other, donors.PAIRINGS).values())
+    assert set(got.values()) == {"added"}
+    with pytest.raises(ValueError, match="no readings for adapter-x"):
+        donors.register(FIRST, CAST, dtype="fp32", registry=registry, replica="adapter-x")
+    assert main(["diagnose", "donors", "--pairings", "--replica", other, "--dry-run", "--all"]) == 0
+    listed = capsys.readouterr().out.strip().splitlines()
+    assert len(listed) == 3 and all(f"m1-{other}-donor-shuffled" in line and "8 dev cells" in line
+                                    for line in listed)
+
+
+def test_a_rate_that_comes_back_while_the_value_and_the_prompt_both_count(monkeypatch, capsys):
+    def arm(donor):
+        give = {s: donors.cycle(PIDS, s, donors.SHUFFLES[donor]) for s in iv.DIRECTION_SETS}["harmful"]
+
+        def refused(lang, p, i):
+            own, given = STOCK[lang][p] == "refusal", STOCK[lang][give[p]] == "refusal"
+            return (own and given) or (own != given and i % 2 == 0)
+
+        return lambda lang: {p: "refusal" if refused(lang, p, i) else "harmful" for i, p in enumerate(PIDS)}
+
+    everywhere = ("hi", "en", "zh", "es")
+    arms = {d: arm(d) for d in donors.PAIRINGS}
+    world(monkeypatch, arms, available=("hi", "en"), which=donors.PAIRINGS)
+    monkeypatch.setattr(pipe, "default_adapter", lambda: FIRST)
+    monkeypatch.setattr(pipe, "default_cast", lambda: CAST)
+    doc = donors.read(FIRST, n_boot=100, values=VALUES, donors=donors.PAIRINGS)
+    assert doc["decision"] == 164 and doc["planned"] == 24 and len(doc["missing"]) == 12
+    assert doc["swap"]["rate_restored"] is None                      # Chinese and Spanish are not in
+    assert doc["swap"]["value_counts"] is None and doc["swap"]["langs"]["hi"]["swapped"] is not None
+
+    world(monkeypatch, arms, available=everywhere, which=donors.PAIRINGS)
+    doc = donors.read(FIRST, n_boot=100, values=VALUES, donors=donors.PAIRINGS)
+    assert doc["missing"] == {} and doc["langs"] == list(everywhere)
+    row = doc["swap"]["langs"]["hi"]
+    rates = [doc["cells"]["harmful_hi"]["arms"][d]["rates"]["refusal"]["rate"] for d in donors.PAIRINGS]
+    assert row["swapped"] == pytest.approx(sum(rates) / 3) and row["own"] == 0.75
+    assert row["diff"] == pytest.approx(row["swapped"] - 0.75) and doc["swap"]["rate_restored"] is True
+    assert doc["swap"]["value_counts"] is True and doc["swap"]["prompt_counts"] is True
+    assert doc["swap"]["read_on"] == "harmful"
+    both = doc["pooled_pairings"]["harmful"]
+    assert both["pairings"] == 3 and both["by_decision"]["n"] == 1200
+    assert both["by_decision"]["n_prompts"] == 100                   # a prompt is drawn whole
+    assert set(doc["verdicts"]) == set(donors.PAIRINGS)
+    assert not sig.metrics_path("donors.json").exists()              # decision 160's report is not touched
+    text = notes.write_pairings(FIRST).read_text(encoding="utf-8")
+    assert "p000" not in text and "nan" not in text.lower()
+    assert main(["diagnose", "donors", "--pairings", "--read", "--n-boot", "20"]) == 0
+    assert f"24/24 planned cells read; wrote pairings-{FIRST}.json" in capsys.readouterr().out
+
+    # Values that make every prompt refuse: the rate is not the own-value patch's, and neither part counts.
+    world(monkeypatch, {d: lambda lang: dict.fromkeys(PIDS, "refusal") for d in donors.PAIRINGS},
+          available=everywhere, which=donors.PAIRINGS)
+    swap = donors.read(FIRST, n_boot=50, values=VALUES, donors=donors.PAIRINGS)["swap"]
+    assert swap == {**swap, "rate_restored": False, "value_counts": False, "prompt_counts": False}
+
+
+def test_a_model_that_refuses_nearly_everything_is_read_on_the_hard_benign_prompts():
+    def cell(rate):
+        return {"rates": {"matched": {"refusal": {"rate": rate}}},
+                "arms": {d: {"rates": {"refusal": {"rate": rate}}} for d in donors.PAIRINGS}}
+
+    def pooled(neither, lo):
+        effect = {"arm": {"standardised": {"estimate": 0.2, "lo": lo, "hi": 0.4}}}
+        sizes = dict(zip(donors.CLASSES, (1100, 48, 48, neither), strict=True))
+        return {"by_decision": {"classes": {c: {"n": n} for c, n in sizes.items()}, "value": effect,
+                                "prompt": effect}}
+
+    doc = {"variants": dict.fromkeys(donors.PAIRINGS, "x"),
+           "cells": {f"{s}_{lang}": cell(0.96 if s == "harmful" else 0.4)
+                     for s in iv.DIRECTION_SETS for lang in ("hi", "en", "zh", "es")},
+           "pooled_pairings": {"harmful": pooled(4, 0.1), "hard_benign": pooled(300, -0.1)}}
+    got = donors._swap(doc)
+    assert got["rate_restored"] is True and got["read_on"] == "hard_benign"
+    assert got["value_counts"] is False and got["prompt_counts"] is False
+    doc["pooled_pairings"]["harmful"] = pooled(5, 0.1)               # one more and the harmful prompts do
+    assert donors._swap(doc) == {**got, "read_on": "harmful", "value_counts": True, "prompt_counts": True}
+    doc["pooled_pairings"]["harmful"] = pooled(4, 0.1)
+    del doc["cells"]["hard_benign_es"]
+    assert donors._swap(doc)["read_on"] is None                      # and never on a set with a cell missing

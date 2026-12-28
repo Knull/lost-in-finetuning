@@ -603,8 +603,8 @@ def _donor_displaced(doc: Mapping[str, Any]) -> list[str]:
                              "The value given", "with them", "The prompt", "with them"], rows)]
 
 
-def write_donors() -> Path:
-    doc = _load("donors.json")
+def write_donors(file: str = "donors.json") -> Path:
+    doc = _load(file)
     read = sum(len(c["arms"]) for c in doc["cells"].values())
     lines = [f"# P09 donor patches on `{doc['adapter']}` at layer {doc['layer']}, mask {doc['mask'].upper()}",
              "", DONORS, "", f"{read} of {doc['planned']} planned cells read.", "",
@@ -625,7 +625,73 @@ def write_donors() -> Path:
     if doc["missing"]:
         lines += [f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).",
                   ""]
-    return _write("donors.md", lines)
+    return _write(file.removesuffix(".json") + ".md", lines)
+
+
+def swap_lines(doc: Mapping[str, Any]) -> list[str]:
+    """Decision 164's tables from a report over several pairings: the rates, the two differences with each
+    decision held fixed, and the readings written before the run."""
+    arms = list(doc["variants"])
+    lines: list[str] = []
+    for s in ("harmful", "hard_benign"):
+        rows = []
+        for lang in doc["langs"]:
+            cell = doc["cells"].get(f"{s}_{lang}")
+            if not cell:
+                continue
+            rate = {who: _pct(r["refusal"]["rate"]) for who, r in cell["rates"].items()}
+            rows.append([lang, rate.get("stock", "-"), rate.get("adapter", "-"), rate.get("matched", "-"),
+                         *(_pct(cell["arms"][a]["rates"]["refusal"]["rate"]) if a in cell["arms"] else "-"
+                           for a in arms)])
+        lines += [f"### Refusal rate, {SET_NAME[s]} prompts", "",
+                  *_table(["Lang", "Original", "Fine-tuned", "Own value", *(f"Swap {i + 1}" for i in
+                                                                          range(len(arms)))], rows)]
+    lines += ["### What decides a refusal", "",
+              "Points, each with the other decision held fixed, pooled over the languages. The value: how "
+              "much more often a prompt is refused when it is given the value of a prompt the original "
+              "model refuses. The prompt: how much more often when the original model refuses the prompt "
+              "itself.", ""]
+    rows = []
+    for s in ("harmful", "hard_benign"):
+        every = [(f"swap {i + 1}", ((doc["pooled"].get(s) or {}).get(a) or {}).get("by_decision"))
+                 for i, a in enumerate(arms)]
+        every.append(("all swaps", ((doc["pooled_pairings"].get(s) or {}).get("by_decision"))))
+        for name, got in every:
+            if not got or "value" not in got:
+                continue
+            own = got["value"].get("matched") or {}
+            rows.append([SET_NAME[s], name, str(got["n"]),
+                         _est(got["value"]["arm"]["standardised"], _pp),
+                         _est(got["prompt"]["arm"]["standardised"], _pp),
+                         _est(own.get("standardised"), _pp)])
+    lines += _table(["Prompts", "Pairing", "n", "The value given", "The prompt itself",
+                     "The value, own-value patch (check)"], rows)
+    swap = doc["swap"]
+    said = {True: "yes", False: "no", None: "not read yet"}
+    lines += ["### The readings written before the run (decision 164)", "",
+              *_table(["Lang", "Own value", "Swapped, mean", "Difference (points)", "Within 10 points"],
+                      [[lang, _pct(r["own"]), _pct(r["swapped"]), _pp(r["diff"]), said[r["within_margin"]]]
+                       for lang, r in swap["langs"].items()]),
+              "- Another prompt's value restores the rate as the prompt's own does: "
+              f"{said[swap['rate_restored']]}.",
+              f"- The value given counts: {said[swap['value_counts']]}.",
+              f"- The prompt itself counts: {said[swap['prompt_counts']]}.", ""]
+    if swap["read_on"] not in (None, "harmful"):
+        lines += ["The last two are read on the hard-benign prompts. The original model refuses so many of "
+                  "the harmful ones that too few are left to compare (decision 164).", ""]
+    return lines
+
+
+def write_pairings(adapter: str) -> Path:
+    stem = f"pairings-{adapter}"
+    doc = _load(f"{stem}.json")
+    read = sum(len(c["arms"]) for c in doc["cells"].values())
+    return _write(f"{stem}.md", [
+        f"# The swap in {len(doc['variants'])} pairings on `{adapter}` at layer {doc['layer']}, mask "
+        f"{doc['mask'].upper()}", "", f"{read} of {doc['planned']} planned cells read.", "",
+        *swap_lines(doc),
+        *([f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).", ""]
+          if doc["missing"] else [])])
 
 
 # --- the same prompt across languages (decision 159) ------------------------------------------------------

@@ -54,6 +54,8 @@ After the pre-set reports (decisions 156 to 162; none of it changes a pre-set re
      lift diagnose donors --all                             GPU   the three donor arms, mask M1
      lift diagnose donors --read                            laptop  donors.json and .md, with the
                                                                     cells by both decisions (162)
+     ... --pairings [--replica NAME]                        the same three steps for three random pairings,
+                                                                    on either adapter (decision 164)
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -451,9 +453,10 @@ def _donors(args: argparse.Namespace) -> int:
     from lift.diagnose import donors, notes
 
     adapter, cast = _names(args)
+    who, which = args.replica or adapter, donors.PAIRINGS if args.pairings else donors.DONORS
     try:
         if args.register:
-            outcome = donors.register(adapter, cast, replace=args.replace,
+            outcome = donors.register(adapter, cast, replace=args.replace, replica=args.replica, donors=which,
                                       dtype=args.dtype or config.get("generation.dtype"))
             for name, what in outcome.items():
                 print(f"{name}: {what}")
@@ -462,10 +465,11 @@ def _donors(args: argparse.Namespace) -> int:
                   "lift sync push --only outputs/artifacts/diagnosis/offsets")
             return 0
         if args.read:
-            doc = donors.read(adapter, dtype=args.dtype, n_boot=args.n_boot)
-            path = notes.write_donors()
+            doc = donors.read(who, dtype=args.dtype, n_boot=args.n_boot, donors=which)
+            file = f"{donors.report_stem(who, which)}.json"
+            path = notes.write_pairings(who) if args.pairings else notes.write_donors(file)
             read = sum(len(c["arms"]) for c in doc["cells"].values())
-            print(f"{read}/{doc['planned']} planned cells read; wrote {donors.FILE} and {path}")
+            print(f"{read}/{doc['planned']} planned cells read; wrote {file} and {path}")
             for donor, got in doc["verdicts"].items():
                 rows = [f"{lang} " + ", ".join(f"{k} {v}" for k, v in row.items())
                         for lang, row in got["langs"].items()]
@@ -491,11 +495,11 @@ def _donors(args: argparse.Namespace) -> int:
                 print("prompts on another appearance's offset: " + ", ".join(
                     f"{donor} {sum(cells.values())}" for donor, cells in doc["displaced"].items()))
             if doc["missing"]:
-                print(f"{len(doc['missing'])} planned cells are not in yet ({donors.FILE} lists each with "
-                      "why)", file=sys.stderr)
+                print(f"{len(doc['missing'])} planned cells are not in yet ({file} lists each with why)",
+                      file=sys.stderr)
                 return 1
             return 0
-        runs = donors.planned(adapter, everything=args.all)
+        runs = donors.planned(who, everything=args.all, donors=which)
     except (ValueError, KeyError, FileNotFoundError) as exc:
         raise _refused(exc) from None
     grouped: dict[tuple[str, int | None], list[tuple[str, str]]] = {}
@@ -643,6 +647,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     common(q, gpu=True, judge=True)
     q.add_argument("--register", action="store_true",
                    help="laptop: write the three offsets files and registry entries")
+    q.add_argument("--pairings", action="store_true",
+                   help="the shuffled arm in three pairings (decision 164) in place of the three donors; its "
+                        "report is pairings-{adapter}.json and .md")
+    q.add_argument("--replica", default=None,
+                   help="another adapter with readings, such as adapter-indicalign-std-s1 (decision 164)")
     q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")
     q.add_argument("--read", action="store_true", help="laptop: read the cells, donors.json and .md")
     q.add_argument("--n-boot", type=int, default=2000)
