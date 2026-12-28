@@ -448,6 +448,21 @@ def _crosslang(args: argparse.Namespace) -> int:
     return 0
 
 
+def _save(name: str) -> None:
+    """Push what is finished, between two variants of a long line: a GPU session that is lost takes its disk
+    with it. Never raises and never names the private repo: the runner's next lift sync push sends the same
+    files again."""
+    from lift import sync
+
+    try:
+        ok = sync.push().ok
+    except Exception as exc:                # a push never ends the line (Ctrl+C still does)
+        print(f"{name}: finished cells not pushed yet ({type(exc).__name__}); the line goes on",
+              file=sys.stderr)
+        return
+    print(f"{name}: finished cells " + ("pushed" if ok else "pushed, with conflicts for lift sync to settle"))
+
+
 def _donors(args: argparse.Namespace) -> int:
     from lift import config
     from lift.diagnose import donors, notes
@@ -515,6 +530,7 @@ def _donors(args: argparse.Namespace) -> int:
     for (name, limit), cells in grouped.items():
         _generate(name, cells, args, split="dev", limit=limit, dtype=dtype, judge_device=judge_device,
                   skipped=skipped)
+        _save(name)
     return _finish(skipped)
 
 

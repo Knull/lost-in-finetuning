@@ -23,6 +23,7 @@ JUDGE = "Qwen/Qwen3Guard-Gen-4B"
 TINY_AYA = "CohereLabs/tiny-aya-global"
 SECOND_ADAPTER = "adapter-indicalign-std-s1"
 RETRY = (60, 180, 360)                # seconds between the four tries of a sync that hits an error
+SHOW = 60                             # lines of a failed line kept in the cell: the log goes with the VM
 TELL_EVERY = 300                      # seconds between two signs of life from a long line
 
 # (whether the line works on the second model, the line). The first pull runs as Tiny Aya on purpose: it
@@ -185,7 +186,7 @@ def run(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str]
         start = log.stat().st_size if log.is_file() else 0
         say(f"{time.strftime('%H:%M')}  {line}")
         rc = sync(words[1:], env) if words[0] == "sync" else lift(words, env)
-        end = tail(log, start)
+        end = tail(log, start, SHOW)
         pushed = 0 if words[0] == "sync" or words[:2] == ["second", "status"] else sync(["push"], env)
         if pushed not in (0, 3):
             raise Stopped(f"{line} ran, but its files could not be pushed. They are only on this runtime. "

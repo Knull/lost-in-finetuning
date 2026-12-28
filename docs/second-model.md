@@ -51,8 +51,9 @@ lift second patch                                 # 76 cells of 100 prompts, the
 lift second read                                  # outputs-gemma2-2b/metrics/second/second.md
 ```
 
-Push (`lift sync push`) after every line, as the notebook does. Every line picks up where it stopped, so a
-session that ends early costs only the cell it was on. `lift second status` says what is done.
+Push (`lift sync push`) after every line, as the notebook does. `second patch` and `donors --pairings --all`
+also push after each patched variant. Every line picks up where it stopped, so a session that ends early costs
+only the variant it was on, or the whole line for the others. `lift second status` says what is done.
 
 The first two lines look at the unmodified model alone and take well under an hour. They come first because
 training is the expensive step and a model can fail them.

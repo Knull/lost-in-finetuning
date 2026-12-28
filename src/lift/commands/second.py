@@ -142,6 +142,7 @@ def _patch(args: argparse.Namespace) -> int:
     for name, cells in plan.items():
         _cells(name, cells, args, split="dev", limit=iv.N_PROMPTS, dtype=dtype, judge_device=judge_device,
                skipped=skipped)
+        diagnose._save(name)
     return diagnose._finish(skipped)
 
 

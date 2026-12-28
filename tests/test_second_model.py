@@ -253,6 +253,21 @@ def _train(profile, monkeypatch) -> None:
                     dtype="fp32", max_steps=2, parity_prompts=["how is tea made?", "चाय?"])
 
 
+def test_a_failed_push_between_variants_never_ends_the_line_or_names_the_repo(monkeypatch, capsys):
+    from lift.commands import diagnose
+
+    def lost():
+        raise sync.SyncError("team/secret-runs did not answer")
+
+    monkeypatch.setattr(sync, "push", lost)
+    diagnose._save("v1")
+    monkeypatch.setattr(sync, "push", lambda: SimpleNamespace(ok=False))
+    diagnose._save("v2")
+    said = capsys.readouterr()
+    assert "v1: finished cells not pushed yet (SyncError)" in said.err and "v2" in said.out
+    assert "with conflicts" in said.out and "secret-runs" not in said.out + said.err
+
+
 @pytest.mark.torch
 def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files, monkeypatch, capsys):
     fake_prompt_files["utility", "hi"] = [make_prompt("utl-1", "hi", "utility", "dev", "नमस्ते")]
@@ -296,7 +311,16 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     # A job that stops half way is read as far as it got, and the next one adds only what is missing.
     real, first = second.grouped, dict(list(names.items())[:4])
     monkeypatch.setattr(second, "grouped", lambda r: first)
+    pushed: list[int] = []                     # how many variants had run at each push
+    before = len(cpu["ran"])
+
+    def push(*a):
+        pushed.append(len(cpu["ran"]) - before)
+        return sync.SyncReport("push", "tester/lift-second", "a" * 40, list(a))
+
+    monkeypatch.setattr(sync, "push", push)
     assert main(["second", "patch", *gpu]) == 0
+    assert pushed == [1, 2, 3, 4]
     monkeypatch.setattr(second, "grouped", real)
     assert main(["second", "read", "--dtype", "fp32", "--n-boot", "40"]) == 1
     half = json.loads(second.metrics_path(second.FILE).read_text(encoding="utf-8"))

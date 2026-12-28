@@ -149,6 +149,13 @@ def test_a_stop_ends_the_job_after_a_push_and_shows_why(colab, tmp_path):
     assert [line for line, _ in lift.calls][-2:] == ["second check", "sync push"]
 
 
+def test_a_crash_shows_enough_of_its_log_to_find_the_cause(colab, tmp_path):
+    lift = Lift({"second check": [1]}, said="\n".join(f"line {i}" for i in range(100)))
+    with pytest.raises(colab.Stopped) as stop:
+        go(colab, tmp_path, colab.TEST, lift)
+    assert "line 45" in str(stop.value) and "line 99" in str(stop.value) and "line 20" not in str(stop.value)
+
+
 def test_syncs_are_tried_again_and_a_lost_push_is_not_silent(colab, tmp_path):
     lift = Lift({"sync pull": [1, 1, 0], "sync push": [3]})
     _said, slept = go(colab, tmp_path, colab.TEST, lift)
