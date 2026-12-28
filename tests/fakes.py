@@ -97,3 +97,30 @@ def build_tiny_cohere2(tokenizer, *, seed: int = 0, sliding_window: int = 16, ma
         initializer_range=0.2,
     )
     return transformers.Cohere2ForCausalLM(config).eval()
+
+
+def profile_views(monkeypatch):
+    """config.load as lift reads it under a profile (conftest's copy was made before the switch), with
+    Global unpinned and no cache on the registry, which these stages write."""
+    import copy
+
+    import yaml
+
+    from lift import config, paths
+
+    raw = config._read
+    project = config._laid_over(raw(config.CONFIG_DIR / "project.yaml"),
+                                raw(paths.profile_path(paths.profile())))
+    project["models"]["global"]["revision"] = "main"
+    view = {"project": project}
+
+    def load(name: str = "project") -> dict:
+        if name == "variants":
+            path = paths.registry_path()
+            return raw(path) if path.is_file() else yaml.safe_load(config.EMPTY_REGISTRY)
+        if name not in view:
+            view[name] = copy.deepcopy(raw(config.CONFIG_DIR / f"{name}.yaml"))
+        return view[name]
+
+    monkeypatch.setattr(config, "load", load)
+    return load

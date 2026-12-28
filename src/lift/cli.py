@@ -12,7 +12,7 @@ import importlib
 import pkgutil
 import sys
 
-from lift import commands
+from lift import commands, paths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,6 +30,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        paths.profile()
+    except ValueError as exc:                   # a misspelt LIFT_PROFILE stops every command
+        raise SystemExit(f"lift: {exc}") from None
     args = build_parser().parse_args(argv)
     result = args.func(args)
     return int(result or 0)

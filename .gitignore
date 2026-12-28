@@ -19,6 +19,7 @@ data/*
 !data/splits/
 !data/splits/**
 outputs/
+outputs-*/
 runs/
 wandb/
 *.safetensors
@@ -31,6 +32,7 @@ adapters/
 # stays out (validation/*, since git cannot re-include a file under an excluded folder), and so does
 # a returned sheet saved in the root, where `--file filled.csv` is read.
 validation/*
+validation-*/
 !validation/guidelines.md
 /*.csv
 

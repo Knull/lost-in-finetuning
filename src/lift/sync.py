@@ -112,6 +112,7 @@ from lift.io import sha256_obj, sha256_text, stable_json, write_jsonl
 log = logging.getLogger(__name__)
 
 REPO_TYPE = "dataset"
+STUDY_REPO_ENV = "LIFT_RUNS_REPO"     # Tiny Aya's; a profile (LIFT_PROFILE) names another variable
 STATE_FILE = ".sync-state.json"     # in paths.output_dir(); never pushed
 STATE_VERSION = 1
 BACKUP_DIR = ".sync-backup"         # in paths.output_dir(): local copies a forced pull replaced; never pushed
@@ -466,6 +467,10 @@ def runs_repo() -> str:
     if problem:
         raise SyncError(f"{var} is not a repo id of the form <owner>/<name>: it {problem} ({_NOT_SHOWN})",
                         permanent=True)
+    if paths.profile() is not None and repo.lower() == os.environ.get(STUDY_REPO_ENV, "").strip().lower():
+        raise SyncError(f"{var} names the study's own runs repo ({STUDY_REPO_ENV}). A second model's outputs "
+                        "would land under the same names (both call their unmodified weights stock): give "
+                        "it a private repo of its own", permanent=True)
     return repo
 
 

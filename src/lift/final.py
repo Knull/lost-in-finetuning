@@ -408,8 +408,13 @@ def check_final(
     """Refuse (``Refused``) unless the final split is open to ``variant`` (module docstring); returns the
     tag that opened it. ``recipe``: the frozen recipe already verified (``verified_recipe``); None reads and
     verifies it against the newest tag."""
+    from lift import paths
     from lift.models.variants import get_spec
 
+    if paths.profile() is not None:
+        # Its variants carry the frozen ones' names, and the frozen recipe is Tiny Aya's.
+        raise Refused(f"{paths.PROFILE_ENV}={paths.profile()}: a second model never opens the final split "
+                      "(decision 163)")
     tags = list(frozen_tags() if tags is None else tags)
     if selection is None and use_file:
         selection = read_selection()

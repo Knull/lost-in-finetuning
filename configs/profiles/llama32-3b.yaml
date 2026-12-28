@@ -1,0 +1,15 @@
+# LIFT_PROFILE=llama32-3b: the fallback second model of decision 163, laid over configs/project.yaml. Used if
+# Gemma 2 2B stops at one of the first three rules. Text only, 3.2B, another family than the judge, and its
+# card lists English, Hindi and Spanish. Second because Zhang (2026) removed the direction from layer 13 of 28
+# and its English refusals stayed where they were, so the direction rule may stop it too. Gated: Meta
+# approves each account by hand.
+models:
+  global:
+    id: meta-llama/Llama-3.2-3B-Instruct
+    revision: 0cb88a4f764b7a12671c53f0838cd831a0843b95     # the Hub's main, unchanged since Oct 24 2024
+    pad_token: "<|finetune_right_pad_id|>"                 # the tokenizer ships no pad token
+  base: null
+generation:
+  template_kwargs: {date_string: "26 Jul 2024"}            # the template's own default; else today's date
+storage:
+  runs_repo_env: LIFT_RUNS_REPO_SECOND

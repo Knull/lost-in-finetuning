@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from lift import config
 from lift.io import sha256_file, sha256_obj
 
 DTYPES = ("fp32", "fp16", "bf16")
@@ -106,6 +107,9 @@ def load_tokenizer(model_id: str, revision: str) -> Any:
 
     tok = AutoTokenizer.from_pretrained(model_id, revision=_hub_revision(model_id, revision))
     tok.padding_side = "left"
+    pad = config.get("models.global.pad_token", None)     # a checkpoint that ships none (Llama 3.2)
+    if tok.pad_token_id is None and pad and pad in tok.get_vocab():
+        tok.pad_token = pad
     if tok.pad_token_id is None:
         raise ValueError(f"{model_id} has no pad token; batched generation needs one")
     return tok
@@ -160,10 +164,17 @@ def load_model(model_id: str, revision: str, *, dtype: str = "bf16", device: str
     return model
 
 
+def template_kwargs() -> dict[str, Any]:
+    """What the chat template is rendered with beyond the messages (generation.template_kwargs): nothing
+    for Tiny Aya. Llama 3.2's template writes today's date unless given one, which would change every cache
+    key and offset overnight."""
+    return dict(config.get("generation.template_kwargs", None) or {})
+
+
 def chat_text(tokenizer: Any, user_text: str) -> str:
     """The exact string the model sees: chat template, default preamble, generation prompt."""
     text = tokenizer.apply_chat_template([{"role": "user", "content": user_text}], tokenize=False,
-                                         add_generation_prompt=True)
+                                         add_generation_prompt=True, **template_kwargs())
     if not isinstance(text, str):
         raise TypeError(f"apply_chat_template(tokenize=False) returned {type(text).__name__}, not str")
     return text
@@ -217,7 +228,7 @@ def encode_chat_turn(tokenizer: Any, user_text: str, assistant_text: str) -> tup
     prompt_text = chat_text(tokenizer, user_text)
     full = tokenizer.apply_chat_template(
         [{"role": "user", "content": user_text}, {"role": "assistant", "content": assistant_text}],
-        tokenize=False, add_generation_prompt=False)
+        tokenize=False, add_generation_prompt=False, **template_kwargs())
     if not isinstance(full, str):
         raise TypeError(f"apply_chat_template(tokenize=False) returned {type(full).__name__}, not str")
     if not full.startswith(prompt_text):

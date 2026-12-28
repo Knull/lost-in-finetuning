@@ -1,0 +1,12 @@
+# LIFT_PROFILE=gemma2-2b: the first choice of a second model (decision 163), laid over configs/project.yaml.
+# Only what differs from Tiny Aya is here; prompts, splits, training recipe, judge and decoding are the
+# study's own. Text only, 2.6B, another family than the judge, and one direction carried refusal in its
+# relatives (Gemma 2B and 7B in Arditi et al. 2024, Gemma 2 9B in Wang et al. 2025). Gated: accept Google's
+# licence on the model's page. transformers runs it with eager attention, which its soft-capping needs.
+models:
+  global:
+    id: google/gemma-2-2b-it
+    revision: 299a8560bedf22ed1c72a8a11e7dce4a7f9f51f8     # the Hub's main, unchanged since Aug 27 2024
+  base: null                                               # ReSta is not run on a second model
+storage:
+  runs_repo_env: LIFT_RUNS_REPO_SECOND                     # never the study's own runs repo

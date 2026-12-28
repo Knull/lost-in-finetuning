@@ -161,7 +161,7 @@ import yaml
 from lift import config
 from lift.io import read_jsonl, sha256_file, sha256_text
 from lift.models.load import DTYPES
-from lift.paths import CONFIG_DIR, REPO_ROOT, ensure, output_dir, sft_dir
+from lift.paths import REPO_ROOT, ensure, output_dir, profile, registry_path, sft_dir
 
 log = logging.getLogger("lift.train")
 
@@ -1302,6 +1302,8 @@ def _parity_failed(name: str, final: Path, result: Mapping[str, Any], withdrawn:
 
 
 def _laptop_lines(name: str) -> list[str]:
+    if profile() is not None:                   # its registry is an output, so nothing is left to commit
+        return [f"{name} is registered in the second model's own registry, which lift sync push sends"]
     return ["configs/ travels by git, not by lift sync: a GPU runtime loses this registration with the "
             f"session. On the laptop run `lift sync pull`, then `lift register-adapter {name}`, then commit "
             "configs/variants.yaml and push it to the ref the GPU jobs run (lift remote --ref, Kaggle "
@@ -1312,8 +1314,13 @@ def _laptop_lines(name: str) -> list[str]:
 
 
 def default_registry() -> Path:
-    """configs/variants.yaml, the registry build_variant reads."""
-    return CONFIG_DIR / "variants.yaml"
+    """The registry build_variant reads: configs/variants.yaml, or a second model's own under its outputs
+    (lift.paths.registry_path), which is started here with its stock entry."""
+    path = registry_path()
+    if profile() is not None and not path.is_file():
+        ensure(path.parent)
+        _write_text(path, config.EMPTY_REGISTRY)
+    return path
 
 
 def register_adapter(name: str, digest: str, *, candidate: str, recipe: str, seed: int, location: str,
@@ -1511,7 +1518,7 @@ def _check_loaded(path: Path, name: str, spec: Any) -> None:
     process reads the new registry from now."""
     from lift.models import variants
 
-    if path.resolve() != (config.CONFIG_DIR / "variants.yaml").resolve():
+    if path.resolve() != registry_path().resolve():
         return
     clear = getattr(config.load, "cache_clear", None)
     if clear is not None:
