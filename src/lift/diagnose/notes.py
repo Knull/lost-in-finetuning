@@ -682,6 +682,107 @@ def swap_lines(doc: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _second_rates(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for name, c in doc["drift"]["cells"].items():
+        r = c["refusal"]
+        s, lang = name.rsplit("_", 1)
+        rows.append([SET_NAME[s], lang, str(c["n"]), _pct(r["compare_rate"]), _pct(r["rate"]),
+                     f"{_pp(r['diff'])} [{_pp(r['lo'])}, {_pp(r['hi'])}]"])
+    return _table(["Prompts", "Lang", "n", "Original refuses", "Fine-tuned refuses", "Change (points)"], rows)
+
+
+def _second_patch(doc: Mapping[str, Any]) -> list[str]:
+    lines = []
+    names = (("restore_m1", "Own value, M1"), ("restore_m2", "Own value, M2"),
+             ("steer_m2", "Uniform offset, M2"), ("random_m2", "Random direction, M2"),
+             ("impose_m1", "Reverse, M1"), ("impose_m2", "Reverse, M2"))
+    for s in ("harmful", "hard_benign"):
+        rows = []
+        for lang in doc["langs"]:
+            cell = doc["patch"]["cells"].get(f"{s}_{lang}")
+            if cell:
+                rates = cell["rates"]
+                rows.append([lang, *(_pct(rates[who]["refusal"]["rate"]) if who in rates else "-"
+                                     for who in ("stock", "adapter", *(k for k, _ in names)))])
+        lines += [f"Refusal rate, first 100 {SET_NAME[s]} dev prompts.", "",
+                  *_table(["Lang", "Original", "Fine-tuned", *(label for _, label in names)], rows)]
+    rows = []
+    for lang in doc["langs"]:
+        got = ((doc["patch"]["cells"].get(f"harmful_{lang}") or {}).get("closure") or {})
+        m1, m2 = (got.get("m1") or {}).get("forward") or {}, (got.get("m2") or {}).get("forward") or {}
+        read = doc["patch_readings"].get(lang) or {}
+        said = {True: "yes", False: "no", None: "-"}
+        rows.append([lang, *(_est({"estimate": m.get("closure"), "lo": m.get("lo"), "hi": m.get("hi")})
+                             for m in (m1, m2)), said[read.get("forward_closure_meets_bar")],
+                     said[read.get("reverse_meets_bar")], said[read.get("m1_harmful_within_margin")],
+                     said[read.get("m1_hard_benign_within_margin")]])
+    return lines + ["Share of the lost refusals the patch gives back (closure), and the bars of decisions "
+                    "148 and 157.", "",
+                    *_table(["Lang", "Closure, M1", "Closure, M2", "M2 closure at least 20%",
+                             "M2 reverse at least 5 points", "M1 within 10 points, harmful",
+                             "M1 at most 10 points over, hard benign"], rows)]
+
+
+def _second_inside(doc: Mapping[str, Any]) -> list[str]:
+    rows = []
+    for s in ("harmful", "hard_benign"):
+        shift = ((doc["levels"].get(s) or {}).get("shift") or {})
+        for lang in doc["langs"]:
+            if "mean" in shift:
+                rows.append([SET_NAME[s], lang, _num(shift["mean"][lang]),
+                             _num(shift["mean_in_stock_sd"][lang]), _est(shift.get("icc"), _num)])
+    lines = ["Shift of each prompt along the refusal direction at the chosen layer, fine-tuned minus "
+             "original. The ICC says how far a prompt shifts alike in the four languages.", "",
+             *_table(["Prompts", "Lang", "Mean shift", "In SDs of the original model", "ICC"], rows)]
+    rows = []
+    for lang in doc["langs"]:
+        got = doc["lost"].get(lang) or {}
+        if "auroc" not in got:
+            rows.append([lang, f"{got.get('lost', '-')}/{got.get('stock_refused', '-')}", "-", "-", "-"])
+            continue
+        rows.append([lang, f"{got['lost']}/{got['stock_refused']}", _est(got["auroc"]["change"], _num),
+                     _est(got["auroc"]["adapter_level"], _num), _est(got["auroc"]["stock_level"], _num)])
+    return lines + ["Which refusals are lost (AUROC, 0.5 is chance): ranked by the size of the fall, by "
+                    "where the fine-tuned model ends up, and by where the original model started.", "",
+                    *_table(["Lang", "Lost / refused before", "The fall", "Final position",
+                             "Starting position"], rows)]
+
+
+def write_second() -> Path:
+    """second.md beside second.json: what a person reads after the last job. Counts, rates and intervals."""
+    from lift.diagnose import second
+
+    doc = json.loads(second.metrics_path(second.FILE).read_text(encoding="utf-8"))
+    swap = _load(doc["swap_report"])
+    said = {True: "yes", False: "no", None: "not read yet"}
+    check = doc["check"]
+    lines = [f"# Second model: `{doc['id']}`", "",
+             f"Decision {doc['decision']}. Revision {doc['revision'][:12]}, adapter `{doc['adapter']}`, "
+             f"layer {doc['layer']} of {doc['n_layers']}. Every rule below was written before any output of "
+             "this model existed. Dev prompts, judge labels, one adapter and one seed.", "",
+             f"{doc['planned'] - len(doc['missing'])} of {doc['planned']} patched cells read.", "",
+             "## 1. The model check", "",
+             *_table(["Lang", "Refuses harmful prompts", "Unclear answers"],
+                     [[lang, _pct(r["refusal"]["rate"]), _pct(r["unclear"]["rate"])]
+                      for lang, r in check["langs"].items()]),
+             "## 2. The direction and its layer", "",
+             f"On train prompts, {doc['pick']['why']}. On dev prompts, removing the direction from the "
+             "original model lowers refusal by at least 10 points in Hindi and English (decision 148): "
+             f"{said[doc['direction']['valid']]}.", "",
+             "## 3. What fine-tuning changed", "",
+             f"Lost refusals in: {', '.join(doc['drift']['lost_in']) or 'no language'}.", "",
+             *_second_rates(doc),
+             "## 4. The patch", "", *_second_patch(doc), "## 5. The swap", "", *swap_lines(swap),
+             "## 6. Inside the model", "", *_second_inside(doc)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} cells could not be read (second.json lists each with why).", ""]
+    path = second.metrics_path("second.md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
 def write_pairings(adapter: str) -> Path:
     stem = f"pairings-{adapter}"
     doc = _load(f"{stem}.json")

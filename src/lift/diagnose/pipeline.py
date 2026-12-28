@@ -123,8 +123,9 @@ _DIRECTION_SETS = (("harmful", "train"), ("easy_benign", "train"))
 
 
 def collect(name: str, *, device: str, dtype: str, batch_size: int = 16,
-            costs: timing.Record | None = None) -> int:
-    """Collect fit and dev cells, including stock's two direction sets without the preamble.
+            costs: timing.Record | None = None, preamble_check: bool = True) -> int:
+    """Collect fit and dev cells, including stock's two direction sets without the preamble (not with
+    ``preamble_check=False``: a second model's template has no such system turn to cut).
     Reuse cells made from the same model and prompts. Return the total cell count."""
     from lift.models.variants import build_variant, get_spec
     from lift.prompts import load
@@ -140,7 +141,7 @@ def collect(name: str, *, device: str, dtype: str, batch_size: int = 16,
                 act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
                                  batch_size=batch_size, costs=costs)
                 n += 1
-                if name == STOCK and (set_name, split) in _DIRECTION_SETS:
+                if preamble_check and name == STOCK and (set_name, split) in _DIRECTION_SETS:
                     act.collect_cell(variant, prompts, set_name=set_name, lang=lang, split=split,
                                      batch_size=batch_size, preamble=False, costs=costs)
                     n += 1
