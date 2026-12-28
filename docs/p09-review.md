@@ -93,7 +93,7 @@ template projection sits 0.10 to 0.13 of stock's spread below stock's
 
 On two adapters, refusal lost to benign tuning moves along this coordinate at layer
 20 in both directions. On the one adapter tested that gains refusal, the gain does
-not show on the coordinate and the patch meets neither bar.
+not show on the coordinate and no language meets both bars.
 
 ### A rough size for hardware and a near-zero offset
 
@@ -298,7 +298,8 @@ rates (%) on the same first 100 dev IDs per set.
   Forward closure was 112.5, 95.8, 63.6 and 60.0% and reverse closure was 79.2,
   91.7, 109.1 and 130.0%.
 - **Uniform steering** refuses 53–59% of hard-benign prompts against stock's
-  21–44%. M2 restoration also exceeds stock in Hindi, English and Spanish.
+  21–44%. M2 restoration also exceeds stock by 10 points in Hindi and 14 in Spanish.
+  English is 2 points above stock and Chinese 3 below.
 
 [Kang et al., Appendix E](https://arxiv.org/pdf/2611.39414#page=14) already reported
 that adding the refusal direction back after benign fine-tuning of Tiny Aya Global

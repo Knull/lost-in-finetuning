@@ -1,7 +1,7 @@
 # P09 related work and what is new
 
-20 December 2026 · for the two-page MIRAI abstract · checked against arXiv, the ACL
-Anthology and conference pages on this date
+20 December 2026 · for the four-page MIRAI paper · checked against arXiv, the ACL
+Anthology and conference pages on this date · corrected 28 December
 
 The field moved fast between June and December 2026. Most single observations in P09
 have a close precedent, several from the last eight weeks. No paper found combines
@@ -75,7 +75,7 @@ along one direction, reads judged generations, and runs both directions and both
 masks. The narrower result is how close the four languages' refusal rates come to
 stock after a suffix-only shift, alongside the cost on hard-benign requests.
 
-**Aziz et al. (2026), EMNLP Findings, arXiv:2606.01196.** Stock models in 23
+**Aziz et al. (2026), arXiv:2606.01196.** Stock models in 23
 languages: the harmfulness direction from high-resource languages still separates
 low-resource prompts while refusal halves, and resetting a gate's threshold on a few
 target-language examples repairs part of it. P09's gate readings are the fine-tuning
@@ -114,6 +114,17 @@ harmless requests, and a probe that predicts a model's decisions did almost as w
 from another model's states. P09's lost-refusal readings carry the second control
 already: `posthoc.md` scores the adapter's lost refusals with stock's own projection
 beside the adapter's. Report that row whenever the level score is quoted.
+
+**Dahiya, Shabana and Lange (2026), InterpScience workshop at NeurIPS 2026.** Added Dec 28. The
+nearest work found to the uniform offset and to the swap of decision 160, on jailbreaks and
+not on fine-tuning. By its abstract, closing the average gap at the end of the prompt recovered
+refusal in only part of the cases. Only the abstract was read. Read the paper before saying more.
+
+**Zhang (2026), MRL workshop, ACL Anthology 2026.mrl-1.19.** Read further on Dec 28, because
+decision 163 needed it. In Llama 3.2 3B Instruct, removing the English direction estimated at
+layer 13 left English refusals where they were (72.1% before, 0.6 points higher after), while
+adding it raised refusal on benign prompts in eight of nine other languages. So a direction that
+adds refusal does not have to be one the model needs for it.
 
 ## Hackathon neighbours without a paper
 
@@ -241,7 +252,7 @@ All three were read from search excerpts. Read the two donor papers before citin
 
 ## For the submission
 
-MIRAI asks for anonymised submissions of up to two pages, with references and an
+MIRAI asks for anonymised submissions of up to four pages, with references and an
 optional appendix outside the limit. Do not link this repository or the hackathon
 write-up in the PDF, and cite the submitted project in the third person or leave it
 out. The call lists negative results and work in progress as accepted contribution
@@ -256,10 +267,11 @@ the cross-lingual sentence stays.
 ## References
 
 - A. Arditi, O. Obeso, A. Syed, D. Paleka, N. Panickssery, W. Gurnee and N. Nanda (2024). Refusal in Language Models Is Mediated by a Single Direction. NeurIPS 2024. [arXiv:2406.11717](https://arxiv.org/abs/2406.11717)
-- R. Aziz, I. A. Hanif and F. Koto (2026). Low-Resource Safety Failures Are Action Failures, Not Representation Failures. Findings of EMNLP 2026. [arXiv:2606.01196](https://arxiv.org/abs/2606.01196)
+- R. Aziz, I. A. Hanif and F. Koto (2026). Low-Resource Safety Failures Are Action Failures, Not Representation Failures. [arXiv:2606.01196](https://arxiv.org/abs/2606.01196). The arXiv listing names no venue (Dec 27), so cite it as a preprint.
 - P. Balani and S. Panda (2026). Hard Negatives Reveal What Easy Negatives Hide: Cross-Lingual Harmfulness Representations Degrade with Resource Tier Under Hard Negatives. [arXiv:2609.27758](https://arxiv.org/abs/2609.27758)
 - G. Cao, M. Lyu, E. Lu, F. Zhao, Y. Chen, Z. Wang, Y. Jia, P. Wu and Y. Zeng (2026). Harmfulness Remains Linearly Decodable While Refusal Behavior Degrades under Benign Fine-Tuning. [arXiv:2611.38620](https://arxiv.org/abs/2611.38620)
 - V. K. Chhabra, D. Zhu, Z. Zhu, X. Zhang and M. M. Khalili (2026). Restoring General and Improving Domain-Specific Safety in Fine-Tuned LLMs Without Retraining (SPECTRA). [arXiv:2611.10279](https://arxiv.org/abs/2611.10279)
+- T. Dahiya, M. Shabana and G. Lange (2026). Testing the Role of Refusal Directions in Jailbreaks. InterpScience workshop, NeurIPS 2026.
 - Y. Du, F. Fan, S. Zhao, J. Cao, Q. Lin, K. He, T. Liu, B. Qin and M. Feng (2025). Anchoring Refusal Direction: Mitigating Safety Risks in Tuning via Projection Constraint (ProCon). [arXiv:2509.06795](https://arxiv.org/abs/2509.06795)
 - T. Garg, A. Jain, N. Gupta and A. Sharan (2026). Beyond Refusal: Auditing Internal Representations After Safety Fine-Tuning in Romanized Hindi. [arXiv:2612.05012](https://arxiv.org/abs/2612.05012)
 - Y. Guo, X. Chen, S. Zhang, X. Wang and H. Tang (2026). When Safety Routing Breaks: Understanding Alignment Fragility under Benign Fine-Tuning. [arXiv:2609.01455](https://arxiv.org/abs/2609.01455)
