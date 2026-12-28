@@ -106,6 +106,46 @@ time and 17 cells took 3.7 of the job's 5.1 hours. Finished cells are not made a
      - **What was known.** The check and the direction stage had both said go. No tuned second model
        existed.
 
+166. **Two controls for the swap: a harmless prompt's value, and one value for every prompt (night of
+     Dec 28).** The writer proposed both after reading Appendix K of Lee, Lee, Eo et al. (2026,
+     arXiv:2610.00320), and the team approved them on Dec 28. Items 163 and 164 are unchanged. A write-up
+     calls both later additions.
+
+     - **Known when this was written.** Every Tiny Aya result up to Dec 20, and Lee et al.'s control, where
+       a harmless prompt's state did not bring refusal back. The second model's check and direction stage
+       had said go. Item 164's job had started and was still fetching its files. Not seen: any cell of its
+       two new pairings, any swap on the second adapter, any tuned second model. No code for these two
+       arms existed.
+     - **Shared.** The approved layer, stock's pooled direction, mask M1, forward only, the first 100 pids
+       of a dev cell, in hi, en, zh and es. They run on both adapters of item 164, and on the second model
+       if it passes its stops. The Tiny Aya cells run on an L4, as item 160's did. The second model's run
+       on the GPU class of its other patched cells.
+     - **`harmless`.** Each harmful prompt is given the stock value of an easy-benign prompt in the same
+       language. Both lists of 100 pids are put in the order of item 160's keyed hash with seed 20261230
+       and matched in that order, so every value is given once and the pairs are the same in every
+       language. 4 cells an adapter, harmful prompts only.
+     - **`mean`.** Each prompt is given the average stock value of the first 100 prompts of its own set and
+       language. This keeps the level of the matched patch and removes the differences between prompts.
+       8 cells an adapter, harmful and hard benign. It is not the uniform offset of item 147, which adds
+       one amount to every prompt and leaves the adapter's own differences in place.
+     - **Readings, fixed now, per adapter.** The **kind of donor counts** if refusal of harmful prompts
+       under item 164's three pairings, averaged over them, minus refusal under `harmless` has a 95%
+       interval above zero, pooled over the four languages. The **average restores the rate** if refusal
+       of harmful prompts under `mean` is within 10 points of the matched M1 patch's in every one of the
+       four languages (item 164's bar). Intervals come from 2,000 draws of prompt ids, seed 0, so a prompt
+       is drawn with its languages and pairings. A reading with a cell missing is not made.
+     - **Reported beside them, with no bar.** Each arm against the unpatched adapter, stock and the matched
+       patch. `mean` minus the three pairings. Agreement with stock prompt by prompt for the matched patch,
+       the pairings and `mean`. The average value each arm hands out. Hard-benign prompts under `mean`.
+     - **What each outcome means.** The direction was built as harmful minus easy benign, so a harmless
+       value should sit lower on it. A gap under `harmless` then confirms that the position matters and says
+       nothing new about single prompts. No gap would mean that any stock value will do, which counts
+       against our account. If `mean` restores the rate, the rate needs neither the right owner nor the
+       differences between values. If it does not, the differences matter even with the wrong owners.
+     - **Texts that appear twice.** An offset is keyed by a prompt's text (item 162), so a repeated harmful
+       text runs with its first appearance's harmless value. It is still a harmless value, and `mean` gives
+       both appearances the same one. Neither reading changes.
+
 ## Dec 20, 2026 (afternoon): the donor cells by both decisions, and the prompts that shared an offset
 
 Item 160's 20 cells are in and were read with the readings it fixed (`donors.md`). This entry adds
