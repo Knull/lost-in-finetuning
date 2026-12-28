@@ -571,8 +571,17 @@ def auto_batch_size(variant: LoadedVariant, max_len: int, *, cap: int = 64) -> i
     per_seq = 2 * layers * kv_heads * head_dim * elem * max_len          # K and V
     per_seq += 2 * int(cfg.vocab_size) * 4                                # last-step logits, fp32
     per_seq += 8 * int(cfg.hidden_size) * max_len * elem                  # prefill activations
-    free, _total = torch.cuda.mem_get_info(torch.device(variant.device))
-    return int(max(1, min(cap, (0.6 * free) // per_seq)))
+    return int(max(1, min(cap, (0.6 * _usable_memory(torch, variant.device)) // per_seq)))
+
+
+def _usable_memory(torch: Any, device: str) -> int:
+    """Bytes a new allocation can use: what the driver calls free plus what PyTorch's allocator holds but
+    has not handed out. The driver counts the second as used, so beside the judge on an L4 it read as a
+    full card and the last 17 cells of the Dec 20 job ran one or two prompts at a time (decision 163)."""
+    where = torch.device(device)
+    free, _total = torch.cuda.mem_get_info(where)
+    held = int(torch.cuda.memory_reserved(where)) - int(torch.cuda.memory_allocated(where))
+    return int(free) + max(0, held)
 
 
 def _device_name(device: str) -> str:

@@ -3,6 +3,7 @@ import dataclasses
 import json
 import logging
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -953,3 +954,15 @@ def test_repair_tail_and_read_generations(tmp_path):
     path.write_text(json.dumps(rec) + "\n" + json.dumps(dict(rec, key="k2")) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate"):
         gen.read_generations(path)
+
+
+def test_memory_the_allocator_holds_counts_as_usable():
+    """Beside the judge on an L4 the driver calls PyTorch's cached blocks used (the Dec 20 job's one-prompt
+    batches)."""
+    gb = 10 ** 9
+    fake = SimpleNamespace(device=torch.device, cuda=SimpleNamespace(
+        mem_get_info=lambda d: (int(0.4 * gb), 24 * gb), memory_reserved=lambda d: 23 * gb,
+        memory_allocated=lambda d: 16 * gb))
+    assert gen._usable_memory(fake, "cuda:0") == int(7.4 * gb)
+    fake.cuda.memory_reserved = lambda d: 0
+    assert gen._usable_memory(fake, "cuda:0") == int(0.4 * gb)
