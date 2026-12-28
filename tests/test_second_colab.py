@@ -60,18 +60,23 @@ class Hub:
 
 def test_every_job_line_is_a_real_command_in_the_right_order(colab):
     parser = build_parser()
-    for second, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS):
+    for second, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS):
         assert line.startswith("lift ") and isinstance(second, bool)
         parser.parse_args(line.split()[1:])
     # The study's data comes first and as Tiny Aya; all of the second model's lines run under its profile.
     assert colab.TEST[0] == colab.MAIN[0] == (False, "lift sync pull --only data")
     assert all(second for second, _ in (*colab.TEST[1:], *colab.MAIN[1:]))
-    assert not any(second for second, _ in colab.PAIRINGS)
+    assert not any(second for second, _ in (*colab.PAIRINGS, *colab.CONTROLS))
+    # Per adapter: the entries, the control cells, then the reading.
+    assert [line.split()[-1] for _, line in colab.CONTROLS[1:5]] == ["--register", "--register", "controls",
+                                                                    "--read"]
+    assert all("--replica adapter-indicalign-std-s1" in line for _, line in colab.CONTROLS[5:])
     words = [line.split() for _, line in (*colab.TEST[2:], *colab.MAIN[2:])]
     stages = [w[2] for w in words if w[1] == "second"]
-    assert stages == ["check", "direction", "status", "drift", "readings", "patch", "read"]
+    assert stages == ["check", "direction", "status", "drift", "readings", "patch", "read", "controls",
+                      "controls"]
     page = (REPO_ROOT / "docs" / "second-model.md").read_text(encoding="utf-8")
-    for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS):
+    for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS):
         assert line in page or line.endswith("status --ready")
 
 

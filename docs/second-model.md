@@ -49,6 +49,8 @@ lift second drift                                 # go or stop
 lift second readings
 lift second patch                                 # 76 cells of 100 prompts, the swap first
 lift second read                                  # outputs-gemma2-2b/metrics/second/second.md
+lift second controls
+lift second controls --read                       # decision 166, see job 3
 ```
 
 Push (`lift sync push`) after every line, as the notebook does. `second patch` and `donors --pairings --all`
@@ -104,6 +106,24 @@ lift diagnose donors --pairings --replica adapter-indicalign-std-s1 --read
 `--register` also edits `configs/variants.yaml` on the machine it runs on. A GPU session loses that edit, and
 running the line again gives the same entries. Commit them once, from a laptop, after `lift sync pull`.
 
+## Job 3: two controls for the swaps on Tiny Aya
+
+After job 2, whose cells the controls are read against, and on an L4 like the first swap. 12 cells on each
+adapter (decision 166). A harmful prompt is given a harmless prompt's value, and every prompt is given one
+average value. Job 1 runs the same two on the second model, after `lift second read`.
+
+```
+lift sync pull
+lift diagnose donors --pairings --register
+lift diagnose controls --register
+lift diagnose controls
+lift diagnose controls --read                     # outputs/metrics/diagnosis/controls-adapter-indicalign-stress-s1.md
+lift diagnose donors --pairings --replica adapter-indicalign-std-s1 --register
+lift diagnose controls --replica adapter-indicalign-std-s1 --register
+lift diagnose controls --replica adapter-indicalign-std-s1
+lift diagnose controls --replica adapter-indicalign-std-s1 --read
+```
+
 ## The blind sheets
 
 The judge is a model, and nobody has read this model's answers. Each sheet holds 24 answers in one language
@@ -131,6 +151,7 @@ Read a sheet in a language you know well. Do not label a sheet after reading its
 | Job 1, with training and set-up | about 105 | about 3 hours | about 9 hours |
 | of which before training | about 10 | about half an hour | about an hour |
 | Job 2 | 40 | about half an hour | about an hour and a half |
+| Job 3 | 24 | about a quarter of an hour | about 50 minutes |
 
 These come from December's Tiny Aya jobs (0.6 minutes a cell on an A100, 1.9 on an L4) and from the first
 adapter's training in November. The second model answers at its own length, so treat them as rough.
@@ -147,6 +168,12 @@ out, with its interval.
   zero. If both hold, a refusal depends on the value given and on the prompt itself. If the original model
   refuses nearly every harmful prompt, too few are left to compare, and the report reads both on the
   hard-benign prompts and says so.
+- **The kind of donor counts.** Refusal under the three pairings minus refusal under a harmless prompt's
+  value, with its interval above zero. If so, the value has to come from a harmful prompt. That was to be
+  expected, since the direction is harmful minus harmless.
+- **The average restores the rate.** With one average value for every prompt, refusal of harmful prompts is
+  within 10 points of the own-value patch's in every language. If so, the rate needs neither the right owner
+  nor the differences between prompts. Call both controls later additions (decision 166).
 - **If a reading fails on one model or adapter**, say on which, and do not fold it into an average.
 - **What it does not show.** One adapter and one seed on the second model. Dev prompts. A judge's labels. A
   position on one direction at one layer, which is not everything the model forgot.

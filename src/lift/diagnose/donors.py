@@ -143,13 +143,18 @@ def first_pids(readings: sig.Readings, set_name: str, lang: str) -> list[str]:
     return sorted(readings.pids(set_name, lang, "dev"))[: iv.N_PROMPTS]
 
 
+def hash_order(pids: Sequence[str], set_name: str, seed: int) -> list[str]:
+    """``pids`` in the order of a keyed hash, the same whatever order they arrive in."""
+    return sorted(pids, key=lambda p: hashlib.sha256(f"{seed}|{set_name}|{p}".encode()).hexdigest())
+
+
 def cycle(pids: Sequence[str], set_name: str, seed: int = SHUFFLE_SEED) -> dict[str, str]:
     """{pid: the pid whose value it gets}. One cycle through ``pids`` in the order of a keyed hash, so
     nobody keeps its own value, every value is given exactly once, and two languages that hold the same
     pids pair them alike."""
     if len(set(pids)) != len(pids) or len(pids) < 2:
         raise ValueError("a shuffle needs at least two distinct pids")
-    order = sorted(pids, key=lambda p: hashlib.sha256(f"{seed}|{set_name}|{p}".encode()).hexdigest())
+    order = hash_order(pids, set_name, seed)
     return {p: order[(i + 1) % len(order)] for i, p in enumerate(order)}
 
 
@@ -222,13 +227,13 @@ def specs(layer: int, adapter: str, fit_sha: str, files: Mapping[str, tuple[str,
     return [build.offset_spec("restore", layer, MASK, adapter, fit_sha, *files[d], donor=d) for d in files]
 
 
-def register(adapter: str, cast_variant: str, *, dtype: str, replace: bool = False,
-             registry: Path | None = None, replica: str | None = None, donors: Sequence[str] = DONORS,
-             readings: Mapping[str, sig.Readings] | None = None) -> dict[str, str]:
-    """The offsets files and registry entries of ``donors``, at the approved layer, from readings checked
-    against the current registry, precision and artifacts. Fits and chooses nothing. ``replica``: another
-    adapter than the one CAST was fitted on, whose readings job 1 also made. ``readings``: already checked
-    ones (a second model has no CAST artifact to check them against)."""
+def sources(adapter: str, cast_variant: str, *, dtype: str, replica: str | None = None,
+            readings: Mapping[str, sig.Readings] | None = None
+            ) -> tuple[str, sig.Readings, sig.Readings, dict[str, Any]]:
+    """(the adapter read, stock's readings, its readings, what an offsets file made from them records), at
+    the approved layer, from readings checked against the current registry, precision and artifacts.
+    ``replica``: another adapter than the one CAST was fitted on, whose readings job 1 also made.
+    ``readings``: already checked ones (a second model has no CAST artifact to check them against)."""
     from lift.diagnose import followup
 
     if readings is None:
@@ -247,6 +252,16 @@ def register(adapter: str, cast_variant: str, *, dtype: str, replace: bool = Fal
             "mask": MASK,
             "readings": {pipe.STOCK: pipe.sha256_of(sig.readings_path(pipe.STOCK)),
                          adapter: pipe.sha256_of(sig.readings_path(adapter))}}
+    return adapter, stock, mine, info
+
+
+def register(adapter: str, cast_variant: str, *, dtype: str, replace: bool = False,
+             registry: Path | None = None, replica: str | None = None, donors: Sequence[str] = DONORS,
+             readings: Mapping[str, sig.Readings] | None = None) -> dict[str, str]:
+    """The offsets files and registry entries of ``donors`` (see ``sources``). Fits and chooses nothing."""
+    adapter, stock, mine, info = sources(adapter, cast_variant, dtype=dtype, replica=replica,
+                                         readings=readings)
+    layer, fit_sha = info["layer"], info["fit"]
     files: dict[str, tuple[str, str]] = {}
     for donor in donors:
         made = donor_offsets(stock, mine, layer, donor)

@@ -19,6 +19,7 @@ One job, in this order (docs/second-model.md). Every stage picks up where it sto
   lift second readings     GPU   each prompt's position on the direction; the patches
   lift second patch        GPU   the patch, three swaps, the reverse patch, the controls
   lift second read               second.json and second.md
+  lift second controls     GPU   two controls for the swap (decision 166); then --read
   lift second sheet --lang es    a blind sheet of 24 answers (hi, en or es)
   lift second sheet --score      agreement with the readers, counts only
   lift second status             what is done and what comes next (--ready: exit 1 before a go)
@@ -162,6 +163,22 @@ def _read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _controls(args: argparse.Namespace) -> int:
+    from lift.commands import diagnose
+    from lift.diagnose import controls, notes, pipeline, second
+
+    if args.read:
+        doc = controls.read(second.ADAPTER, dtype=_dtype(args), n_boot=args.n_boot)
+        return diagnose._print_controls(doc, notes.write_controls(second.ADAPTER))
+    if not args.dry_run:
+        dtype = _dtype(args)
+        for name, what in controls.register(second.ADAPTER, "", dtype=dtype,
+                                            readings=second.checked(dtype)).items():
+            print(f"{name}: {what}")
+    return diagnose._run_controls(
+        controls.grouped(int(pipeline.approved_layer()["layer"]), second.ADAPTER), args)
+
+
 def _sheet(args: argparse.Namespace) -> int:
     from lift.diagnose import second
 
@@ -235,6 +252,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q = add("read", _read, "every cell read by the rules: second.json and second.md")
     q.add_argument("--n-boot", type=int, default=2000)
+    q = add("controls", _controls, "GPU: a harmless prompt's value and one average value (decision 166); "
+                                   "--read reads them against the swap", gpu=True)
+    q.add_argument("--read", action="store_true")
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q = add("sheet", _sheet, "a blind sheet of 24 answers in one language; --score reads the filled ones")
     q.add_argument("--lang", default=None)
     q.add_argument("--score", action="store_true")

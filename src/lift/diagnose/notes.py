@@ -33,6 +33,9 @@ CROSSLANG = ("Post hoc (decision 159): readings of job 1's projections and of th
              "that already existed. Nothing below is a pre-set reading or a test, and the intervals are "
              "descriptive (bootstrap over prompts). Dev prompts only.")
 DONOR_NAME = {"en": "English donor", "hi": "Hindi donor", "shuffled": "Shuffled donor"}
+CONTROLS = ("Exploratory, added after decision 164 (decision 166). Arms, cells, mask, seed and readings were "
+            "fixed before any of these cells ran.")
+CONTROL_NAME = {"harmless": "Harmless value", "mean": "Average value"}
 TWO_WAY = ("Post hoc (decision 162): added after every reading above had been read. No bar, no call and no "
            "test; the intervals are descriptive (bootstrap over prompt ids).")
 
@@ -793,6 +796,83 @@ def write_pairings(adapter: str) -> Path:
         *swap_lines(doc),
         *([f"{len(doc['missing'])} planned cells could not be read (the JSON lists each with why).", ""]
           if doc["missing"] else [])])
+
+
+def _control_levels(doc: Mapping[str, Any]) -> list[str]:
+    rows = [[SET_NAME[cell.rsplit("_", 1)[0]], cell.rsplit("_", 1)[1], CONTROL_NAME[arm], _num(c["adapter"]),
+             _num(c["own"]), _num(c["given"])]
+            for arm, f in doc["offsets_files"].items() for cell, c in f["cells"].items()]
+    if not rows:
+        return ["The offsets files are not on this machine, so the values given are not shown.", ""]
+    return ["Average position on the direction, over the prompts of a cell.", "",
+            *_table(["Prompts", "Lang", "Control", "Fine-tuned", "Original, own value", "Value given"], rows),
+            "Prompts whose text appears twice and that ran with the first appearance's value: "
+            + ", ".join(f"{CONTROL_NAME[arm]} {f['conflicts']}" for arm, f in doc["offsets_files"].items())
+            + ".", ""]
+
+
+def write_controls(adapter: str) -> Path:
+    """Decision 166's report: rates, the two readings, agreement and the values given."""
+    stem = f"controls-{adapter}"
+    doc = _load(f"{stem}.json")
+    swaps = [a for a in doc["variants"] if a not in CONTROL_NAME]
+    lines = [f"# Two controls for the swap on `{adapter}` at layer {doc['layer']}, mask "
+             f"{doc['mask'].upper()}", "", CONTROLS, "",
+             f"{doc['read']} of {doc['planned']} control cells read.", ""]
+    for s in iv.DIRECTION_SETS:
+        rows = []
+        for lang in doc["langs"]:
+            cell = doc["cells"].get(f"{s}_{lang}")
+            if not cell:
+                continue
+            arms = cell["arms"]
+            swapped = [arms[a]["rates"]["refusal"]["rate"] for a in swaps if a in arms]
+            rows.append([lang, _refusal(cell, "stock"), _refusal(cell, "adapter"), _refusal(cell, "matched"),
+                         _pct(sum(swapped) / len(swapped)) if len(swapped) == len(swaps) else "-",
+                         *(_pct(arms[a]["rates"]["refusal"]["rate"]) if a in arms else "-"
+                           for a in CONTROL_NAME)])
+        lines += [f"### Refusal rate, {SET_NAME[s]} prompts", "",
+                  *_table(["Lang", "Original", "Fine-tuned", "Own value", f"Swap, mean of {len(swaps)}",
+                           *CONTROL_NAME.values()], rows)]
+    said = {True: "yes", False: "no", None: "not read yet"}
+    got, compared = doc["verdicts"], doc["compared"]
+    lines += ["### The readings written before the run (decision 166)", "",
+              "- The kind of donor counts, that is, another harmful prompt's value restores more refusals "
+              f"than a harmless prompt's: {said[got['donor_kind_counts']]}. Difference pooled over the "
+              f"languages: {_diff(compared['pairings_minus_harmless']['pooled'])} points.",
+              "- The average value restores the rate as the prompt's own does: "
+              f"{said[got['average_restores']]}.", "",
+              *_table(["Lang", "Own value", "Average value", "Difference (points)", "Within 10 points"],
+                      [[lang, _pct(r["own"]), _pct(r["mean"]), _pp(r["diff"]), said[r["within_margin"]]]
+                       for lang, r in got["langs"].items()]),
+              "### Beside them, with no bar", ""]
+    names = (("pairings_minus_harmless", "Swap minus harmless value, harmful prompts"),
+             ("mean_minus_pairings", "Average value minus swap, harmful prompts"),
+             ("mean_minus_pairings_hard_benign", "Average value minus swap, hard benign prompts"))
+    lines += _table(["Refusal, points", *doc["langs"], "All"],
+                    [[name, *(_diff(compared[key]["langs"].get(lang)) for lang in doc["langs"]),
+                      _diff(compared[key]["pooled"])] for key, name in names])
+    lines += ["Each control against the fine-tuned model with no patch and against the own-value patch, "
+              "refusal in points.", "",
+              *_table(["Prompts", "Lang", *(f"{n} minus {o}" for n in CONTROL_NAME.values()
+                                            for o in ("fine-tuned", "own value"))],
+                      [[SET_NAME[s], lang, *(_against(cell, a, side) for a in CONTROL_NAME
+                                             for side in ("vs_adapter", "vs_matched"))]
+                       for s, lang, cell in _cells(doc)]),
+              "Share of prompts on which a patched model and the original model agree on refusing.", ""]
+    rows = []
+    for s, lang, cell in _cells(doc):
+        agree = [((cell["arms"].get(a) or {}).get("agreement") or {}).get("agree") for a in swaps]
+        own = ((cell.get("matched") or {}).get("agreement") or {}).get("agree")
+        rows.append([SET_NAME[s], lang, _est(own),
+                     _pct(sum(a["estimate"] for a in agree) / len(agree)) if None not in agree else "-",
+                     *(_est(((cell["arms"].get(a) or {}).get("agreement") or {}).get("agree"))
+                       for a in CONTROL_NAME)])
+    lines += [*_table(["Prompts", "Lang", "Own value", "Swap, mean", *CONTROL_NAME.values()], rows),
+              "### The values given", "", *_control_levels(doc)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} cells could not be read (the JSON lists each with why).", ""]
+    return _write(f"{stem}.md", lines)
 
 
 # --- the same prompt across languages (decision 159) ------------------------------------------------------

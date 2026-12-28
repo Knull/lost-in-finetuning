@@ -163,6 +163,8 @@ def _script(state: dict, donor_of: dict) -> None:
             return stock(set_name, i)
         if "-donor-" in name:
             give = donor_of[set_name, name.rsplit("-donor-", 1)[1]]
+            if give is None:
+                return stock(set_name, i) and i % 4 == 1
             return stock(set_name, i) or stock(set_name, give[i])
         if name.startswith("restorerand-"):
             return stock(set_name, i) and i % 4 == 1
@@ -195,6 +197,8 @@ def cpu(profile, fake_prompt_files, monkeypatch):
         for arm, seed in donors.SHUFFLES.items():
             give = donors.cycle(pids, s, seed)
             donor_of[s, arm] = {i: int(give[p][-3:]) for i, p in enumerate(pids)}
+        # The controls (decision 166): a harmless value brings nothing back, the average one everything.
+        donor_of[s, "harmless"], donor_of[s, "mean"] = None, {i: i for i in range(N)}
     _script(state, donor_of)
 
     class Guard:
@@ -344,6 +348,20 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     assert doc["swap"]["rate_restored"] is False and doc["swap"]["prompt_counts"] in (True, False)
     text = second.metrics_path("second.md").read_text(encoding="utf-8")
     assert "## 5. The swap" in text and "not read yet" not in text and "prh-dev" not in text
+
+    # Decision 166's controls come after, and change nothing the job has read.
+    before = second.metrics_path(second.FILE).read_bytes()
+    capsys.readouterr()
+    assert main(["second", "controls", "--dry-run", *gpu]) == 0
+    assert [line.split(": ")[1].split()[0] for line in capsys.readouterr().out.splitlines()] == ["4", "8"]
+    assert main(["second", "controls", *gpu]) == 0
+    assert main(["second", "controls", "--read", "--n-boot", "40", *gpu]) == 0
+    said = capsys.readouterr().out
+    assert "12/12 control cells read. The kind of donor counts: True" in said
+    assert "The average value restores the rate: True" in said
+    got = json.loads(sig.metrics_path(f"controls-{ADAPTER}.json").read_text(encoding="utf-8"))
+    assert got["missing"] == {} and set(got["offsets_files"]) == {"harmless", "mean"}
+    assert second.metrics_path(second.FILE).read_bytes() == before
 
     for lang in ("hi", "es"):
         assert main(["second", "sheet", "--lang", lang, "--dtype", "fp32"]) == 0

@@ -40,11 +40,20 @@ MAIN = (*PULL,
         (True, "lift second drift"),
         (True, "lift second readings"),
         (True, "lift second patch"),
-        (True, "lift second read"))
+        (True, "lift second read"),
+        (True, "lift second controls"),
+        (True, "lift second controls --read"))
 PAIRINGS = ((False, "lift sync pull"),
             *((False, f"lift diagnose donors --pairings{replica} {stage}")
               for replica in ("", f" --replica {SECOND_ADAPTER}")
               for stage in ("--register", "--all", "--read")))
+# After PAIRINGS, whose cells the controls are read against. Registering the pairings again only puts their
+# entries back into this machine's copy of the registry.
+CONTROLS = ((False, "lift sync pull"),
+            *((False, f"lift diagnose {what}{replica}{stage}")
+              for replica in ("", f" --replica {SECOND_ADAPTER}")
+              for what, stage in (("donors --pairings", " --register"), ("controls", " --register"),
+                                  ("controls", ""), ("controls", " --read"))))
 
 
 class Stopped(RuntimeError):
@@ -218,11 +227,12 @@ def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str],
 
 
 def report(profile: str, name: str) -> str:
-    """The text of a report this machine holds: "second" or "pairings"."""
+    """The text of a report this machine holds: "second", "pairings" or "controls"."""
     if name == "second":
-        paths = [REPO / f"outputs-{profile}" / "metrics" / "second" / "second.md"]
+        metrics = REPO / f"outputs-{profile}" / "metrics"
+        paths = [metrics / "second" / "second.md", *sorted((metrics / "diagnosis").glob("controls-*.md"))]
     else:
-        paths = sorted((REPO / "outputs" / "metrics" / "diagnosis").glob("pairings-*.md"))
+        paths = sorted((REPO / "outputs" / "metrics" / "diagnosis").glob(f"{name}-*.md"))
     found = [p.read_text(encoding="utf-8") for p in paths if p.is_file()]
     return "\n\n".join(found) or "Nothing to show yet."
 

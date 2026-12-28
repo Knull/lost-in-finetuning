@@ -56,6 +56,9 @@ After the pre-set reports (decisions 156 to 162; none of it changes a pre-set re
                                                                     cells by both decisions (162)
      ... --pairings [--replica NAME]                        the same three steps for three random pairings,
                                                                     on either adapter (decision 164)
+ 14. lift diagnose controls [--replica NAME]                the same three steps (--register, none, --read)
+                                                                    for a harmless prompt's value and one
+                                                                    average value (decision 166)
 
 Activations are stored on the machine that makes them and never synced, so stage 1 is one job (its
 lines may be split by --variants: each resumes, and the job pushes after every line).
@@ -534,6 +537,54 @@ def _donors(args: argparse.Namespace) -> int:
     return _finish(skipped)
 
 
+def _print_controls(doc: dict[str, Any], path: Any) -> int:
+    got = doc["verdicts"]
+    print(f"{doc['read']}/{doc['planned']} control cells read. The kind of donor counts: "
+          f"{got['donor_kind_counts']}. The average value restores the rate: {got['average_restores']}\n"
+          f"wrote {path}")
+    if doc["missing"]:
+        print(f"{len(doc['missing'])} cells are not in yet (the JSON lists each with why)", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _controls(args: argparse.Namespace) -> int:
+    from lift import config
+    from lift.diagnose import controls, notes, pipeline
+
+    adapter, cast = _names(args)
+    who = args.replica or adapter
+    try:
+        if args.register:
+            for name, what in controls.register(adapter, cast, replace=args.replace, replica=args.replica,
+                                                dtype=args.dtype or config.get("generation.dtype")).items():
+                print(f"{name}: {what}")
+            return 0
+        if args.read:
+            doc = controls.read(who, dtype=args.dtype, n_boot=args.n_boot)
+            return _print_controls(doc, notes.write_controls(who))
+        plan = controls.grouped(int(pipeline.approved_layer()["layer"]), who)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    return _run_controls(plan, args)
+
+
+def _run_controls(plan: dict[str, list[tuple[str, str]]], args: argparse.Namespace) -> int:
+    from lift.diagnose import interventions as iv
+
+    if args.dry_run:
+        for name, cells in plan.items():
+            print(f"{name}: {len(cells)} dev cells, first {iv.N_PROMPTS} prompts")
+        return 0
+    dtype, judge_device = _gpu(args, judge=True)
+    skipped: dict[str, dict[str, str]] = {}
+    for name, cells in plan.items():
+        _generate(name, cells, args, split="dev", limit=iv.N_PROMPTS, dtype=dtype, judge_device=judge_device,
+                  skipped=skipped)
+        _save(name)
+    return _finish(skipped)
+
+
 def _human_check(args: argparse.Namespace) -> int:
     from lift import config
     from lift.diagnose import humancheck, pipeline
@@ -674,6 +725,22 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--all", action="store_true", help="also Chinese and Spanish")
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q.set_defaults(func=_donors)
+
+    q = stages.add_parser("controls", help="GPU: two controls for the swap, a harmless prompt's value and "
+                                           "one average value for every prompt (decision 166); --register and "
+                                           "--read on the laptop")
+    common(q, gpu=True, judge=True)
+    q.add_argument("--register", action="store_true",
+                   help="write the two offsets files and registry entries")
+    q.add_argument("--replica", default=None,
+                   help="another adapter with readings, such as adapter-indicalign-std-s1")
+    q.add_argument("--replace", action="store_true", help="replace entries registered on other artifacts")
+    q.add_argument("--read", action="store_true",
+                   help="read the cells against the three pairings' (decision 164): controls-{adapter}.json "
+                        "and .md")
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
+    q.set_defaults(func=_controls)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
                                             "(decisions 157 and 161); --register and --read on the laptop")
