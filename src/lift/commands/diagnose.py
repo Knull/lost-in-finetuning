@@ -726,8 +726,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q.set_defaults(func=_donors)
 
-    q = stages.add_parser("controls", help="GPU: two controls for the swap, a harmless prompt's value and "
-                                           "one average value for every prompt (decision 166); --register and "
+    q = stages.add_parser("controls", help="GPU: two controls for the swap, a harmless prompt's value "
+                                           "and one average for every prompt (decision 166); --register and "
                                            "--read on the laptop")
     common(q, gpu=True, judge=True)
     q.add_argument("--register", action="store_true",

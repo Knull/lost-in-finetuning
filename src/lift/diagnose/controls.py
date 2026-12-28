@@ -80,7 +80,7 @@ def arm_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, arm: str
 
     The generation hook looks an offset up by the sha256 of a prompt's token ids, so a text that appears
     twice runs with its first appearance's offset (decision 162). ``conflicts`` counts later appearances
-    whose own offset would differ, and the averages are of the values as they were planned."""
+    that were to be given another value, and the averages are of the values as they were planned."""
     layer = int(layer)
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}, got {arm!r}")
@@ -92,6 +92,7 @@ def arm_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, arm: str
                 for i in readings.rows(set_name, lang, "dev")}
 
     offsets: dict[str, float] = {}
+    first: dict[str, float] = {}
     cells: dict[str, dict[str, Any]] = {}
     conflicts = 0
     for set_name in SETS[arm]:
@@ -113,11 +114,8 @@ def arm_offsets(stock: sig.Readings, adapter: sig.Readings, layer: int, arm: str
                 **{name: float(np.mean([level[p] for p in run]))
                    for name, level in (("given", value), ("own", own), ("adapter", mine))}}
             for p in run:
-                offset = value[p] - mine[p]
-                if keys[p] in offsets and abs(offsets[keys[p]] - offset) > 1e-6:
-                    conflicts += 1
-                    continue
-                offsets.setdefault(keys[p], float(offset))
+                conflicts += abs(first.setdefault(keys[p], value[p]) - value[p]) > 1e-6
+                offsets.setdefault(keys[p], float(value[p] - mine[p]))
     return {"offsets": offsets, "cells": cells, "conflicts": conflicts}
 
 

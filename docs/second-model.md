@@ -148,7 +148,7 @@ Read a sheet in a language you know well. Do not label a sheet after reading its
 
 | | Cells of 100 answers | A100 | L4 |
 | --- | --- | --- | --- |
-| Job 1, with training and set-up | about 105 | about 3 hours | about 9 hours |
+| Job 1, with training and set-up | about 117 | about 3 hours | about 9 and a half hours |
 | of which before training | about 10 | about half an hour | about an hour |
 | Job 2 | 40 | about half an hour | about an hour and a half |
 | Job 3 | 24 | about a quarter of an hour | about 50 minutes |
@@ -169,8 +169,9 @@ out, with its interval.
   refuses nearly every harmful prompt, too few are left to compare, and the report reads both on the
   hard-benign prompts and says so.
 - **The kind of donor counts.** Refusal under the three pairings minus refusal under a harmless prompt's
-  value, with its interval above zero. If so, the value has to come from a harmful prompt. That was to be
-  expected, since the direction is harmful minus harmless.
+  value, with its interval above zero. If so, the position on the direction matters, and a harmless prompt's
+  value restores fewer refusals. That was to be expected, since the direction is harmful minus harmless. It
+  does not show that the value must come from a harmful prompt, and it says nothing new about single prompts.
 - **The average restores the rate.** With one average value for every prompt, refusal of harmful prompts is
   within 10 points of the own-value patch's in every language. If so, the rate needs neither the right owner
   nor the differences between prompts. Call both controls later additions (decision 166).

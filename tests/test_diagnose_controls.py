@@ -107,7 +107,19 @@ def test_a_text_that_appears_twice_gets_one_harmless_value(read_twice):  # noqa:
     stock, _first, _second = _twice(read_twice["stock"], "harmful", "hi")
     mine, _first, _second = _twice(read_twice[FIRST], "harmful", "hi")
     assert controls.arm_offsets(stock, mine, LAYER, "harmless")["conflicts"] == 1
-    assert controls.arm_offsets(stock, mine, LAYER, "mean")["conflicts"] == 0
+    # The adapter's two readings of one text can differ by noise. Under the average both are still given the
+    # same value, so that is no conflict, and the text runs with its first appearance's offset.
+    noisy = mine.arrays[donors.PROJECTION].copy()
+    rows = [int(i) for i in mine.rows("harmful", "hi", "dev")]
+    keys = [mine.index[i]["key"] for i in rows]
+    first, second = (r for r, k in zip(rows, keys, strict=True) if keys.count(k) == 2)
+    noisy[second, LAYER] += 1e-3
+    mine = Readings(mine.variant, mine.index, {**mine.arrays, donors.PROJECTION: noisy}, mine.info)
+    made = controls.arm_offsets(stock, mine, LAYER, "mean")
+    assert made["conflicts"] == 0
+    one = min(first, second, key=lambda i: mine.index[i]["pid"])
+    assert made["offsets"][mine.index[one]["key"]] == pytest.approx(
+        made["cells"]["harmful_hi"]["given"] - noisy[one, LAYER])
 
 
 def test_register_writes_two_files_and_leaves_the_swaps_alone(laptop):  # noqa: F811

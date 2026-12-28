@@ -388,6 +388,7 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     said = capsys.readouterr().out
     assert "check     go" in said and f"direction go, layer {layer}" in said
     assert "patch     76 of 76 cells" in said and "read      done" in said
+    assert "controls  12 of 12 cells, read" in said
 
 
 @pytest.mark.torch

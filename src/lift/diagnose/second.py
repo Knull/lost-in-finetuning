@@ -458,4 +458,11 @@ def status() -> list[tuple[str, str]]:
         have = sum(judgements_path(judge_dir("primary"), v, s, lang, "dev").is_file() for v, s, lang in want)
         out.append(("patch", f"{have} of {len(want)} cells"))
     out.append(("read", "done" if metrics_path(FILE).is_file() else "not done"))
+    if layer is not None:
+        from lift.diagnose import controls
+
+        want = [(v, s, lang) for v, cells in controls.grouped(layer, ADAPTER).items() for s, lang in cells]
+        have = sum(judgements_path(judge_dir("primary"), v, s, lang, "dev").is_file() for v, s, lang in want)
+        read = sig.metrics_path(f"{controls.report_stem(ADAPTER)}.json").is_file()
+        out.append(("controls", f"{have} of {len(want)} cells, {'read' if read else 'not read yet'}"))
     return out

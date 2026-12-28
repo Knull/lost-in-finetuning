@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import types
 from types import SimpleNamespace
 
 import pytest
@@ -189,6 +190,32 @@ def test_the_runtime_goes_back_only_when_nothing_is_left_on_it(colab, tmp_path, 
     assert go(Lift(), release=False) is True and gone == [1, 1]
     page, calls = colab.sheet("gemma2-2b", "es")
     assert page.endswith("second-es.html") and calls.endswith("second-es-calls.csv")
+
+
+def test_a_stop_after_a_report_still_shows_it(colab, tmp_path, monkeypatch, capsys):
+    """The controls come after the second model's report: their failure must not hide it."""
+    shown = []
+    page = types.ModuleType("IPython.display")
+    page.Markdown, page.display = str, shown.append
+    monkeypatch.setitem(sys.modules, "IPython", types.ModuleType("IPython"))
+    monkeypatch.setitem(sys.modules, "IPython.display", page)
+    monkeypatch.setattr(colab, "native_bf16", lambda: "A100")
+    monkeypatch.setattr(colab, "REPO", tmp_path)
+
+    def go(lift):
+        return colab.go(colab.MAIN, "gemma2-2b", {}, show="second", call=lift, log=tmp_path / "job.log",
+                        sleep=lambda s: None, say=lambda x: None)
+
+    assert go(Lift({"second drift": [1]})) is False and shown == []          # nothing to show yet
+    capsys.readouterr()
+    report = tmp_path / "outputs-gemma2-2b" / "metrics" / "second" / "second.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("# The second model", encoding="utf-8")
+    assert go(Lift({"second controls": [1]})) is False and shown == ["# The second model"]
+    said = capsys.readouterr().out
+    assert "IT STOPPED AT  lift second controls" in said and "The job did not finish" in said
+    assert go(Lift()) is True and len(shown) == 2
+    assert "did not finish" not in capsys.readouterr().out
 
 
 def test_the_end_of_a_log_reads_through_progress_bars(colab, tmp_path):

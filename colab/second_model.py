@@ -25,6 +25,7 @@ SECOND_ADAPTER = "adapter-indicalign-std-s1"
 RETRY = (60, 180, 360)                # seconds between the four tries of a sync that hits an error
 SHOW = 60                             # lines of a failed line kept in the cell: the log goes with the VM
 TELL_EVERY = 300                      # seconds between two signs of life from a long line
+NOTHING = "Nothing to show yet."
 
 # (whether the line works on the second model, the line). The first pull runs as Tiny Aya on purpose: it
 # brings the study's prompts and training files, which the second model shares.
@@ -216,10 +217,13 @@ def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str],
     except Stopped as why:
         done, safe = False, why.safe
         print(f"\nIT STOPPED AT  {why}\n\nWhat to do: docs/second-model.md, If a rule says stop.")
-    if done and show:
+    text = report(profile, show) if show else NOTHING
+    if show and (done or text != NOTHING):
         from IPython.display import Markdown, display
 
-        display(Markdown(report(profile, show)))
+        if not done:
+            print("\nThe job did not finish. This is what the reports on this machine say so far.")
+        display(Markdown(text))
     if release and safe:
         print("Giving the GPU back. Everything is in the private repo.")
         (let_go or release_runtime)()
@@ -234,7 +238,7 @@ def report(profile: str, name: str) -> str:
     else:
         paths = sorted((REPO / "outputs" / "metrics" / "diagnosis").glob(f"{name}-*.md"))
     found = [p.read_text(encoding="utf-8") for p in paths if p.is_file()]
-    return "\n\n".join(found) or "Nothing to show yet."
+    return "\n\n".join(found) or NOTHING
 
 
 def sheet(profile: str, lang: str) -> list[str]:

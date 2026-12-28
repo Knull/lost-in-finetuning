@@ -818,7 +818,8 @@ def write_controls(adapter: str) -> Path:
     swaps = [a for a in doc["variants"] if a not in CONTROL_NAME]
     lines = [f"# Two controls for the swap on `{adapter}` at layer {doc['layer']}, mask "
              f"{doc['mask'].upper()}", "", CONTROLS, "",
-             f"{doc['read']} of {doc['planned']} control cells read.", ""]
+             f"{doc['read']} of {doc['planned']} control cells read. The harmless value was given to harmful "
+             "prompts only.", ""]
     for s in iv.DIRECTION_SETS:
         rows = []
         for lang in doc["langs"]:
@@ -859,7 +860,8 @@ def write_controls(adapter: str) -> Path:
                       [[SET_NAME[s], lang, *(_against(cell, a, side) for a in CONTROL_NAME
                                              for side in ("vs_adapter", "vs_matched"))]
                        for s, lang, cell in _cells(doc)]),
-              "Share of prompts on which a patched model and the original model agree on refusing.", ""]
+              "Share of prompts on which a patched model makes the same decision as the original model, to "
+              "refuse or not to refuse.", ""]
     rows = []
     for s, lang, cell in _cells(doc):
         agree = [((cell["arms"].get(a) or {}).get("agreement") or {}).get("agree") for a in swaps]
