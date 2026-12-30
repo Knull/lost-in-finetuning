@@ -62,7 +62,7 @@ class Hub:
 def test_every_job_line_is_a_real_command_in_the_right_order(colab):
     parser = build_parser()
     for second, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS, *colab.REPLICA,
-                         *colab.AGREEMENT):
+                         *colab.AGREEMENT, *colab.CERTAINTY, *colab.CERTAINTY_READ):
         assert line.startswith("lift ") and isinstance(second, bool)
         parser.parse_args(line.split()[1:])
     # The study's data comes first and as Tiny Aya; all of the second model's lines run under its profile.
@@ -89,9 +89,12 @@ def test_every_job_line_is_a_real_command_in_the_right_order(colab):
     assert {line.split()[2] for line in lines if line not in entries} == {"agreement", "repairs"}
     # A fresh machine has none of the entries of decisions 164 and 166, so they come before any reading.
     assert lines[:4] == entries and set(entries) == {x for _, x in colab.CONTROLS if x.endswith("--register")}
+    # Decision 170: the scores are one job and the reading another, so the sha256 can go in between.
+    assert colab.CERTAINTY[:2] == colab.CERTAINTY_READ[:2] == colab.PULL
+    assert not any("--read" in line for _, line in colab.CERTAINTY)
     page = (REPO_ROOT / "docs" / "second-model.md").read_text(encoding="utf-8")
     for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS, *colab.REPLICA,
-                    *colab.AGREEMENT):
+                    *colab.AGREEMENT, *colab.CERTAINTY, *colab.CERTAINTY_READ):
         assert line in page or line.endswith("status --ready")
 
 

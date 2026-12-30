@@ -80,7 +80,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
                 coverage followup refusal_loss link_stats multiplicity costs
                 patching posthoc replication humancheck notes                     <- decisions 156-158
                 crosslang donors                                                  <- decisions 159-162
-                second controls kept                                              <- decisions 163-164, 166-169
+                second controls kept certainty                                    <- decisions 163-164, 166-171
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -410,3 +410,6 @@ six languages, so pairing, splitting and clustering all go by pid.
   intervals on the loss of agreement under the swap, `lift diagnose repairs` compares the published
   repairs' rates with their decisions, and `--replica` on the `lift second` stages takes a second
   adapter through the same steps in files of its own.
+  Decisions 170–171: `lift second certainty` (GPU) scores the original model's own refusals and opens no
+  adapter's file. `--read` joins the scores with what both adapters lost, and refuses until the scores
+  file is pushed and its sha256 is in decisions.md (push that line before the read).

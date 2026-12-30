@@ -773,6 +773,13 @@ class _State:
         self.dirty = False
 
 
+def as_synced(path: Path) -> bool:
+    """Whether ``path``, a file under outputs/, is as it was when this machine last pushed or pulled it: the
+    runs repo then holds it. Decision 170 asks for this before its scores are joined with any label."""
+    rel = Path(path).resolve().relative_to(paths.output_dir().resolve()).as_posix()
+    return _State.load(runs_repo()).get(f"outputs/{rel}") == file_digest(Path(path))
+
+
 @dataclass
 class _Item:
     path: str                  # canonical repo path

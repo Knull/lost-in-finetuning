@@ -166,6 +166,25 @@ lift sync pull
 lift second agreement
 ```
 
+**Which refusals go first (170 and 171).** Two scores of the original model's own refusals, made without
+looking at an adapter, on an A100 like its other cells. Nothing is trained, and it takes a few minutes.
+
+```
+export LIFT_PROFILE=gemma2-2b
+lift sync pull
+lift second certainty                             # prints the sha256 of the scores file
+lift sync push
+```
+
+Add the sha256 under decision 171, push it, and only then join the scores with what the adapters lost. This
+part needs no GPU. It refuses scores that are not in the runs repo, or whose sha256 is not in its copy of
+decisions.md. It cannot see whether that line was pushed, so push it first.
+
+```
+lift sync pull
+lift second certainty --read                      # outputs-gemma2-2b/metrics/second/certainty.md
+```
+
 ## The blind sheets
 
 The judge is a model, and nobody has read this model's answers. Each sheet holds 24 answers in one language

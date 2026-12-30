@@ -545,6 +545,26 @@ def _forward(variant: LoadedVariant, seqs: Sequence[Sequence[int]], prompt_lengt
     return logits, metas, input_ids
 
 
+def next_token_logits(model: Any, rows: Sequence[Sequence[int]], *, pad_id: int, device: str) -> Any:
+    """The float32 logits [row, vocabulary] of the token that follows each of ``rows`` (token ids), from one
+    forward pass of a plain model, padded and positioned as in ``_forward``."""
+    import torch
+
+    width = max(len(r) for r in rows)
+    input_ids = torch.full((len(rows), width), int(pad_id), dtype=torch.long)
+    mask = torch.zeros((len(rows), width), dtype=torch.long)
+    for i, r in enumerate(rows):
+        input_ids[i, width - len(r):] = torch.tensor(list(r), dtype=torch.long)
+        mask[i, width - len(r):] = 1
+    position_ids = (mask.cumsum(-1) - 1).clamp(min=0)
+    with torch.inference_mode():
+        logits = model(input_ids=input_ids.to(device), attention_mask=mask.to(device),
+                       position_ids=position_ids.to(device), logits_to_keep=1, use_cache=False).logits
+    if tuple(logits.shape[:2]) != (len(rows), 1):
+        raise ValueError(f"the model returned logits of shape {tuple(logits.shape)} for {len(rows)} rows")
+    return logits[:, 0].float()
+
+
 def _target_logprobs(logits: Any, input_ids: Any, n_targets: Sequence[int]) -> list[list[float]]:
     """Per row, the float32 log-probabilities of its last ``n_targets[i]`` tokens, each given every token
     before it; ``logits`` keeps the last positions of the left-padded ``input_ids``."""

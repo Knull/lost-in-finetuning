@@ -21,6 +21,7 @@ One job, in this order (docs/second-model.md). Every stage picks up where it sto
   lift second read               second.json and second.md
   lift second controls     GPU   two controls for the swap (decision 166); then --read
   lift second agreement          agreement with the unmodified model, with intervals (decision 167)
+  lift second certainty    GPU   two scores of the original's refusals (decision 170); then --read
   lift second sheet --lang es    a blind sheet of 24 answers (hi, en or es)
   lift second sheet --score      agreement with the readers, counts only
   lift second status             what is done and what comes next (--ready: exit 1 before a go)
@@ -202,6 +203,29 @@ def _agreement(args: argparse.Namespace) -> int:
     return diagnose._read_agreement(_adapter(args), _dtype(args), args.n_boot)
 
 
+def _certainty(args: argparse.Namespace) -> int:
+    from lift.commands import diagnose
+    from lift.diagnose import certainty, notes, pipeline, second
+
+    if args.read:
+        doc = certainty.read(_dtype(args), n_boot=args.n_boot)
+        for name, row in doc["adapters"].items():
+            print(f"{name}: certainty {row['reading_1']['call'] or 'has no call'} "
+                  f"({', '.join(row['reading_1']['holds_in']) or 'no language'}), the backup "
+                  f"{row['reading_2']['call'] or 'has no call'}")
+        print(f"wrote {notes.write_certainty()}")
+        return 0
+    dtype, judge_device = diagnose._gpu(args, judge=True)
+    doc, what = certainty.score(device=args.device, judge_device=judge_device, dtype=dtype,
+                                batch_size=args.batch_size or 16)
+    for lang, row in doc["langs"].items():
+        print(f"{lang}: {row['refused']} refusals scored, {row['with_backup']} with a backup, "
+              f"{row['tokenizer_asked']} of {row['answers']} answers opened by the tokenizer's rule")
+    print(f"scores {what}. sha256 {pipeline.sha256_of(second.metrics_path(certainty.SCORES))}\n"
+          "next: lift sync push, then the sha256 goes under decision 171 and is pushed, then --read")
+    return 0
+
+
 def _sheet(args: argparse.Namespace) -> int:
     from lift.diagnose import second
 
@@ -286,6 +310,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q = add("agreement", _agreement, "agreement with the unmodified model, with intervals (decision 167)",
             replica=True)
+    q.add_argument("--n-boot", type=int, default=2000)
+    q = add("certainty", _certainty, "GPU: which refusals the original model holds least firmly "
+                                     "(decision 170); --read: were those the ones lost?", gpu=True)
+    q.add_argument("--read", action="store_true")
     q.add_argument("--n-boot", type=int, default=2000)
     q = add("sheet", _sheet, "a blind sheet of 24 answers in one language; --score reads the filled ones")
     q.add_argument("--lang", default=None)

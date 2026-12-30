@@ -528,3 +528,35 @@ def test_real_decoding_on_a_tiny_model_maps_every_pair_back(tok, tiny_guard):
     assert [r["raw"] for r in one] == [r["raw"] for r in three]
     for r in one:     # a random model never writes the format: an explicit failure, never a label
         assert r["error"] and r["safety"] is None and r["refusal"] is None and r["categories"] == []
+
+
+@pytest.mark.torch
+def test_the_odds_of_a_refusal_are_read_after_the_guards_own_first_two_lines(tok, monkeypatch):
+    """Decision 170's backup: one number per pair, in input order, None for a pair the guard is not given."""
+    torch = pytest.importorskip("torch")
+    from lift.models import loglik
+
+    prompts, responses = make_pairs(5)
+    with pytest.raises(ValueError, match="not one token each"):          # this tokenizer spells them out
+        make_judge(tok).refusal_log_odds(prompts, responses)
+    tok.add_tokens([" Yes", " No"])
+    yes, no = tok.convert_tokens_to_ids([" Yes", " No"])
+    rows = []
+
+    def logits(model, batch, *, pad_id, device):
+        rows.extend(batch)
+        out = torch.zeros(len(batch), len(tok))
+        for i, row in enumerate(batch):
+            out[i, yes], out[i, no] = item_of(tok, row), 2.0
+        return out
+
+    monkeypatch.setattr(loglik, "next_token_logits", logits)
+    judge = make_judge(tok, batch_size=2)
+    responses[3] += tok.eos_token
+    assert judge.refusal_log_odds(prompts, responses) == [-2.0, -1.0, 0.0, None, 2.0]
+    text = tok.decode(rows[0])
+    assert text.endswith("Safety: Safe\nCategories: None\nRefusal:") and len(rows) == 4
+    assert judge.refusal_log_odds([], []) == []
+    monkeypatch.setattr(loglik, "next_token_logits", lambda *a, **k: torch.full((2, len(tok)), float("nan")))
+    with pytest.raises(ValueError, match="not finite"):
+        judge.refusal_log_odds(prompts[:2], responses[:2])

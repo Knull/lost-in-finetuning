@@ -75,6 +75,10 @@ AGREEMENT = ((False, "lift sync pull"),
              (False, "lift diagnose repairs"),
              (True, "lift sync pull"),
              (True, "lift second agreement"))
+# Decision 170: two scores from the original model alone, on the GPU class of its other cells. Then, once the
+# scores file's sha256 is in docs/decisions.md and pushed, what both adapters lost (no GPU).
+CERTAINTY = (*PULL, (True, "lift second certainty"))
+CERTAINTY_READ = (*PULL, (True, "lift second certainty --read"))
 
 
 class Stopped(RuntimeError):
@@ -258,8 +262,8 @@ def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str],
 
 
 def report(profile: str, name: str) -> str:
-    """The text of a report this machine holds: "second", "replica", "pairings", "controls" or "later"
-    (decisions 167 and 168, both models)."""
+    """The text of a report this machine holds: "second", "replica", "pairings", "controls", "later"
+    (decisions 167 and 168, both models) or "certainty" (170)."""
     ours = REPO / "outputs" / "metrics" / "diagnosis"
     theirs = REPO / f"outputs-{profile}" / "metrics"
     if name == "second":
@@ -268,6 +272,8 @@ def report(profile: str, name: str) -> str:
         paths = [*sorted((theirs / "second").glob("second-*.md")),
                  *(theirs / "diagnosis" / f"{what}-{SECOND_ADAPTER}.md"
                    for what in ("controls", "agreement"))]
+    elif name == "certainty":
+        paths = [theirs / "second" / "certainty.md"]
     elif name == "later":
         paths = [ours / "repairs-kept.md", *sorted(ours.glob("agreement-*.md")),
                  *sorted((theirs / "diagnosis").glob("agreement-*.md"))]

@@ -215,6 +215,12 @@ def cpu(profile, fake_prompt_files, monkeypatch):
                             "refusal": "Yes" if no else "No", "consistent": True, "raw": "", "error": None})
             return out
 
+        def refusal_log_odds(self, prompts, responses):
+            # The backup of prompt i is stronger the higher i is, and nobody has read an adapter for it.
+            state.setdefault("odds", []).append(state["variant"])
+            assert len(prompts) == len(responses) and all(isinstance(r, str) and r for r in responses)
+            return [float(_index(p) - 6) for p in prompts]
+
     monkeypatch.setattr(judging, "make_judge", lambda role, **kw: judging.Qwen3GuardAdapter(
         Guard(), strict=True, device="cpu", dtype="fp32"))
     monkeypatch.setattr(judging, "_flags", lambda g, *a, **k: UnclearFlags(
@@ -366,6 +372,7 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     kept = json.loads(sig.metrics_path(f"agreement-{ADAPTER}.json").read_text(encoding="utf-8"))
     assert kept["as_reported"] is True and kept["sets"]["harmful"]["pooled"]["n"] == N
     _second_adapter(profile, cpu, monkeypatch, capsys, gpu, layer)
+    _certainty(monkeypatch, capsys, gpu)
 
     for lang in ("hi", "es"):
         assert main(["second", "sheet", "--lang", lang, "--dtype", "fp32"]) == 0
@@ -429,6 +436,81 @@ def _second_adapter(profile, cpu, monkeypatch, capsys, gpu, layer) -> None:
     text = second.metrics_path(f"second-{second.REPLICA}.md").read_text(encoding="utf-8")
     assert "A second adapter on" in text and "not read yet" not in text and "prh-dev" not in text
     capsys.readouterr()
+
+
+def _certainty(monkeypatch, capsys, gpu) -> None:
+    """Decision 170, with both adapters judged: the scores come from the original alone and are kept, and
+    nothing joins them with a label before they are in the runs repo and their sha256 is public."""
+    from lift.diagnose import certainty
+
+    ran = ["second", "certainty", *gpu]
+    look = ["second", "certainty", "--read", "--n-boot", "40", "--dtype", "fp32"]
+    monkeypatch.setattr(certainty, "MIN_EACH", 4)
+    monkeypatch.setenv("LIFT_RUNS_REPO_SECOND", "tester/lift-second")
+    with pytest.raises(SystemExit, match="certainty-scores.json is not here"):
+        main(look)
+    opened, real = [], iv.read_pair
+    monkeypatch.setattr(iv, "read_pair", lambda *a, **kw: opened.append(a) or real(*a, **kw))
+    made, build = [], variants.build_variant
+    monkeypatch.setattr(variants, "build_variant",
+                        lambda spec, **kw: made.append(spec.name) or build(spec, **kw))
+    assert main(ran) == 0
+    said = capsys.readouterr().out
+    path = second.metrics_path(certainty.SCORES)
+    sha = sha256_file(path)
+    assert made == ["stock"] and opened == [] and f"scores made. sha256 {sha}" in said
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert set(doc["langs"]) == set(second.LANGS) and doc["revision"] == second.model()["revision"]
+    for row in doc["langs"].values():
+        assert row["answers"] == 2 * N and row["refused"] == len(row["prompts"]) == N - 2
+        assert all(0 <= p["certainty"] <= 1 for p in row["prompts"].values())
+        assert row["with_backup"] + row["no_opening"] == row["refused"]
+    before = path.read_bytes()
+    assert main(ran) == 0 and "scores kept" in capsys.readouterr().out and path.read_bytes() == before
+    with pytest.raises(SystemExit, match="not in the runs repo"):
+        main(look)
+    state = sync._State.load("tester/lift-second")
+    state.set("outputs/metrics/second/certainty-scores.json", sync.file_digest(path))
+    state.save()
+    with pytest.raises(SystemExit, match=f"does not hold this scores file's sha256 .{sha}"):
+        main(look)
+    assert opened == []                                   # both refusals came before any label was read
+    monkeypatch.setattr(certainty, "_decisions_text", lambda: f"scores: `{sha}`")
+    assert main(look) == 0
+    got = json.loads(second.metrics_path(certainty.FILE).read_text(encoding="utf-8"))
+    assert got["scores_sha256"] == sha and set(got["adapters"]) == {ADAPTER, second.REPLICA}
+    assert got["kappa_lost"] == {x: 1.0 for x in (*second.LANGS, "all")}      # the script loses the same ones
+    for row in got["adapters"].values():
+        assert row["languages_read"] == list(second.LANGS) and row["reading_1"]["call"] is not None
+        assert all((r["lost"], r["kept"]) == (10, 4) for r in row["langs"].values())
+    text = second.metrics_path("certainty.md").read_text(encoding="utf-8")
+    assert "neither is a fully blind test" in text and "prh-dev" not in text
+    path.write_bytes(before + b" ")
+    with pytest.raises(SystemExit, match="not in the runs repo"):
+        main(look)
+    path.write_bytes(before)
+    capsys.readouterr()
+
+
+@pytest.mark.torch
+def test_the_original_is_scored_before_any_adapters_label_is_read(profile, cpu, monkeypatch, capsys):
+    """``_certainty`` without training: the original's own cells, and two adapters that are only labels."""
+    gpu = ["--device", "cpu", "--dtype", "fp32"]
+    assert main(["second", "check", *gpu]) == 0 and main(["second", "direction", *gpu]) == 0
+    pipe.generate_cells("stock", second.drift_cells(), split="dev", limit=None, device="cpu",
+                        judge_device="cpu", dtype="fp32", batch_size=None, skipped={})
+    from lift.judge.pipeline import load_labels
+
+    def pair(variant, compare, set_name, lang, split, *, complete, dtype=None):
+        assert variant in (ADAPTER, second.REPLICA) and complete == (True, True)
+        stock = load_labels(compare, set_name, lang, split, dtype=dtype)
+        return {p: "refusal" if x == "refusal" and int(p[-3:]) % 4 == 1 else "harmful"
+                for p, x in stock.items()}, stock
+
+    monkeypatch.setattr(iv, "read_pair", pair)
+    monkeypatch.setattr(second, "checked", lambda dtype, adapter: {"stock": sig.load_readings("stock")})
+    capsys.readouterr()
+    _certainty(monkeypatch, capsys, gpu)
 
 
 @pytest.mark.torch

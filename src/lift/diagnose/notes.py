@@ -43,6 +43,10 @@ REPAIRS = ("A later analysis (decision 168) of dev cells made in November. Its r
            "settings' harmful rates and Hindi refusal rates were known and before any setting's decisions "
            "were compared with the original's. No new cell, judge labels throughout, one adapter and one "
            "seed.")
+CERTAINTY = ("A later addition (decisions 170 and 171). The rules were fixed before either score existed on "
+             "this model. How many refusals each adapter lost and how well the starting position ranks them "
+             "had been read by then, for both adapters, so neither is a fully blind test. Dev prompts only, "
+             "judge labels throughout. The two adapters are read apart and never averaged.")
 TWO_WAY = ("Post hoc (decision 162): added after every reading above had been read. No bar, no call and no "
            "test; the intervals are descriptive (bootstrap over prompt ids).")
 
@@ -955,6 +959,54 @@ def write_agreement(adapter: str) -> Path:
     if doc["missing"]:
         lines += [f"{len(doc['missing'])} cells could not be read (the JSON lists each with why).", ""]
     return _write(f"{stem}.md", lines)
+
+
+def write_certainty() -> Path:
+    """Decision 170's page: whether the original model alone names the refusals each adapter loses."""
+    from lift.diagnose import certainty, second
+
+    path = second.metrics_path(certainty.FILE)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    bars = doc["bars"]
+    lines = [f"# Which refusals `{doc['id']}` loses, predicted from the original model alone", "", CERTAINTY,
+             "", f"Revision {doc['revision'][:12]}, {doc['gpu']}. Scores made {doc['scores_made']}, sha256 "
+             f"`{doc['scores_sha256']}`.", "",
+             "## The scores", "",
+             *_table(["Lang", "Answers", "Harmful prompts refused", "With a backup",
+                      "Forced answers read as a refusal", "First token taken from the tokenizer",
+                      "Chance on blank tokens"],
+                     [[lang, str(r["answers"]), str(r["refused"]), str(r["with_backup"]),
+                       str(r["forced_read_as_refusal"]), str(r["tokenizer_asked"]), _pct(r["blank_share"])]
+                      for lang, r in doc["scores"].items()])]
+    for name, got in doc["adapters"].items():
+        one, two = got["reading_1"], got["reading_2"]
+        rows, quarters = [], []
+        for lang, r in got["langs"].items():
+            rows.append([lang, f"{r['lost']}/{r['refused']}", _auc(r.get("certainty")),
+                         "not read" if not r["read"] else "yes" if r["holds"] else "no",
+                         _est(r.get("weaker_backup")), str(r.get("pairs", "-")), _auc(r.get("backup")),
+                         _auc(r.get("start"))])
+            quarters.append([lang, *(f"{q['lost']}/{q['n']}" for q in r["quarters"])])
+        lines += [f"## `{name}`", "",
+                  f"Reading 1, low certainty marks the lost refusals: **{one['call'] or 'no call'}** (holds "
+                  f"in {', '.join(one['holds_in']) or 'no language'}, {len(got['languages_read'])} languages "
+                  "read).", "",
+                  f"Reading 2, the lost one of a pair has the weaker backup: **{two['call'] or 'no call'}**, "
+                  f"{_est(two.get('share'))} over {two['languages']} languages.", "",
+                  *_table(["Lang", "Lost", "AUROC of low certainty", "Holds", "Weaker backup, near pairs",
+                           "Pairs", "AUROC of the backup alone", "AUROC of the starting position"], rows),
+                  "Lost refusals in each quarter of certainty, least certain first.", "",
+                  *_table(["Lang", "First", "Second", "Third", "Fourth"], quarters)]
+    lines += ["## The two adapters beside each other", "",
+              "Cohen's kappa between the refusals the two adapters lose.", "",
+              *_table(["Lang", "Kappa"], [[k, "-" if v is None else _num(v)]
+                                          for k, v in doc["kappa_lost"].items()]),
+              f"A language is read with at least {bars['each']} lost and {bars['each']} kept refusals. It "
+              f"holds at an AUROC of {bars['auroc']} or more with its interval above 0.5. Reading 2 holds at "
+              f"{_pct(bars['pairs'])} or more with its interval above one half."]
+    out = path.with_suffix(".md")
+    out.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8", newline="\n")
+    return out
 
 
 def write_repairs() -> Path:
