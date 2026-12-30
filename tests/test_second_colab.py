@@ -84,7 +84,11 @@ def test_every_job_line_is_a_real_command_in_the_right_order(colab):
                                                                   "controls", "controls", "agreement"]
     assert all("--replica" in line for _, line in colab.REPLICA[4:])
     # Decisions 167 and 168 make no cell: nothing in that job needs a GPU.
-    assert {line.split()[2] for _, line in colab.AGREEMENT if "sync" not in line} == {"agreement", "repairs"}
+    lines = [line for _, line in colab.AGREEMENT if "sync" not in line]
+    entries = [line for line in lines if line.endswith("--register")]
+    assert {line.split()[2] for line in lines if line not in entries} == {"agreement", "repairs"}
+    # A fresh machine has none of the entries of decisions 164 and 166, so they come before any reading.
+    assert lines[:4] == entries and set(entries) == {x for _, x in colab.CONTROLS if x.endswith("--register")}
     page = (REPO_ROOT / "docs" / "second-model.md").read_text(encoding="utf-8")
     for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS, *colab.REPLICA,
                     *colab.AGREEMENT):

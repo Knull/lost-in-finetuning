@@ -65,7 +65,11 @@ REPLICA = (*PULL,
              for stage in ("drift --replica", "readings --replica", "patch --replica", "read --replica",
                            "controls --replica", "controls --replica --read", "agreement --replica")))
 # Decisions 167 and 168: no model runs, so a machine without a GPU will do (``go(..., gpu=False)``).
+# The registrations put the entries of decisions 164 and 166 back into this machine's copy of the registry.
 AGREEMENT = ((False, "lift sync pull"),
+             *((False, f"lift diagnose {what}{replica} --register")
+               for replica in ("", f" --replica {SECOND_ADAPTER}")
+               for what in ("donors --pairings", "controls")),
              (False, "lift diagnose agreement"),
              (False, f"lift diagnose agreement --replica {SECOND_ADAPTER}"),
              (False, "lift diagnose repairs"),

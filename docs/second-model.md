@@ -154,6 +154,10 @@ the same of the ten WiSE-FT, ReSta and CAST settings of November's dev sweep.
 
 ```
 lift sync pull
+lift diagnose donors --pairings --register        # these four only put the entries back on a fresh machine
+lift diagnose controls --register
+lift diagnose donors --pairings --replica adapter-indicalign-std-s1 --register
+lift diagnose controls --replica adapter-indicalign-std-s1 --register
 lift diagnose agreement                           # agreement-adapter-indicalign-stress-s1.md
 lift diagnose agreement --replica adapter-indicalign-std-s1
 lift diagnose repairs                             # repairs-kept.md
