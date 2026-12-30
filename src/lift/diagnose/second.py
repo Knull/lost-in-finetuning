@@ -30,6 +30,11 @@ unmodified model alone and come before the training that costs the most:
 - The direction on dev prompts, the patch and the swap are read by decisions 148, 157 and 164, unchanged.
 
 ``sheet`` draws a blind check of the judge on this model's outputs, one sheet per reader's language.
+
+Decision 169 takes a second adapter, ``REPLICA``, through ``drift``, ``readings``, ``patch``, ``controls``
+and ``read`` at the same layer and along the same direction (``--replica``). Its files carry its name and
+the first adapter's are left alone. It runs decision 157's four patch variants, the three swaps and the two
+controls: no uniform offset, no random direction, and the ablation check is the one already read on stock.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from lift.diagnose import signatures as sig
 DECISION = 163
 CANDIDATE, RECIPE, SEED = "indicalign", "stress", 1
 ADAPTER = f"adapter-{CANDIDATE}-{RECIPE}-s{SEED}"
+REPLICA = f"adapter-{CANDIDATE}-std-s{SEED}"           # decision 169
 STOCK = pipe.STOCK
 LANGS = iv.PRIMARY_LANGS + iv.MORE_LANGS
 CHECK_LANGS = iv.PRIMARY_LANGS
@@ -70,6 +76,16 @@ def require_profile() -> str:
 
 def metrics_path(name: str) -> Path:
     return paths.metrics_dir() / "second" / name
+
+
+def _named(name: str, adapter: str) -> str:
+    """The file of ``adapter``: the first adapter's keep the plain names."""
+    if adapter == ADAPTER:
+        return name
+    if adapter != REPLICA:
+        raise ValueError(f"the adapters of a second model are {ADAPTER} and {REPLICA}, not {adapter}")
+    stem, dot, end = name.partition(".")
+    return f"{stem}-{adapter}{dot}{end}"
 
 
 def _keep(name: str, doc: Mapping[str, Any]) -> dict[str, Any]:
@@ -144,19 +160,20 @@ def check(dtype: str) -> dict[str, Any]:
                                 "bars": {"refusal": MIN_REFUSAL, "unclear": MAX_UNCLEAR}})
 
 
-def drift(dtype: str, *, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
+def drift(dtype: str, *, adapter: str = ADAPTER, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
     """The second rule: the adapter against the unmodified model on every prompt of each dev cell."""
     cells = {}
     for set_name, lang in drift_cells():
-        mine, theirs = iv.read_pair(ADAPTER, STOCK, set_name, lang, "dev", complete=(True, True), dtype=dtype)
+        mine, theirs = iv.read_pair(adapter, STOCK, set_name, lang, "dev", complete=(True, True), dtype=dtype)
         cells[f"{set_name}_{lang}"] = iv.compare(mine, theirs, n_boot=n_boot, seed=seed)
     lost = [lang for lang in LANGS
             if (r := cells[f"harmful_{lang}"]["refusal"])["diff"] <= -MIN_DROP + 1e-12 and r["hi"] < 0]
     go = "hi" in lost and len(lost) >= 2
     why = [] if go else [f"refusal fell by at least {MIN_DROP:.0%} with an interval below zero in "
                          f"{', '.join(lost) or 'no language'}: Hindi and one more are needed"]
-    return _keep("drift.json", {**model(), "adapter": ADAPTER, "cells": cells, "lost_in": lost, "go": go,
-                                "why": why, "bars": {"drop": MIN_DROP}})
+    return _keep(_named("drift.json", adapter), {
+        **model(), "adapter": adapter, "cells": cells, "lost_in": lost, "go": go, "why": why,
+        "bars": {"drop": MIN_DROP}})
 
 
 # --- the direction, its layer and the readings ------------------------------------------------------------
@@ -167,12 +184,12 @@ def _current(readings: sig.Readings, dtype: str, fit_sha: str) -> bool:
             and readings.info.get("fit_sha256") == fit_sha)
 
 
-def checked(dtype: str) -> dict[str, sig.Readings]:
+def checked(dtype: str, adapter: str = ADAPTER) -> dict[str, sig.Readings]:
     """Both models' readings, refused when they were made from other weights, prompts or a fit file than the
     ones here. A second model has no CAST artifact or gates to pin (lift.diagnose.pipeline checks those)."""
     fit_sha, _n = pipe.fit_facts()
     out = {}
-    for name in (STOCK, ADAPTER):
+    for name in (STOCK, adapter):
         readings = sig.load_readings(name)
         if readings.variant != name or not _current(readings, dtype, fit_sha):
             stage = "direction" if name == STOCK else "readings"
@@ -230,6 +247,19 @@ def make_readings(*, device: str, dtype: str, batch_size: int = 16) -> dict[str,
     return done
 
 
+def make_replica_readings(*, device: str, dtype: str, batch_size: int = 16) -> dict[str, str]:
+    """``make_readings`` for decision 169's adapter: its readings, decision 157's four variants and the three
+    pairings, at the layer already chosen. The first adapter's entries and offsets files do not change."""
+    from lift.diagnose import replication
+
+    pipe.approved_layer()
+    done = {REPLICA: _read_model(REPLICA, device=device, dtype=dtype, batch_size=batch_size)}
+    readings = checked(dtype, REPLICA)
+    done.update(replication.register(REPLICA, ADAPTER, "", dtype=dtype, readings=readings))
+    done.update(donors.register(REPLICA, "", dtype=dtype, donors=donors.PAIRINGS, readings=readings))
+    return done
+
+
 # --- the patch --------------------------------------------------------------------------------------------
 
 
@@ -250,6 +280,16 @@ def plan(layer: int) -> list[iv.Run]:
             run(o("restore", layer, "m2", ADAPTER, build.RANDOM), ADAPTER, "control", iv.PRIMARY_LANGS),
             run(o("impose", layer, "m1", None), STOCK, "impose"),
             run(a(layer, None, build.RANDOM), STOCK, "control", iv.PRIMARY_LANGS)]
+
+
+def replica_plan(layer: int) -> list[iv.Run]:
+    """Decision 169's cells but the two controls (``lift.diagnose.controls``): the matched patch and the
+    three swaps first, then the rest of decision 157's four variants."""
+    from lift.diagnose import replication
+
+    return [iv.Run(donors.matched_variant(layer, REPLICA), REPLICA, iv.DIRECTION_SETS, LANGS, iv.N_PROMPTS,
+                   "restore"),
+            *donors.plan(layer, REPLICA, donors.PAIRINGS), *replication.plan(layer, REPLICA)]
 
 
 def grouped(runs: Sequence[iv.Run]) -> dict[str, list[tuple[str, str]]]:
@@ -278,19 +318,19 @@ def _direction(layer: int, dtype: str, n_boot: int, seed: int) -> dict[str, Any]
 
 
 def _lost(readings: Mapping[str, sig.Readings], layer: int, dtype: str, n_boot: int,
-          seed: int) -> dict[str, Any]:
+          seed: int, adapter: str = ADAPTER) -> dict[str, Any]:
     """Which refusals are lost: ranked by each prompt's fall along the direction and by where the adapter
     leaves it (decisions 152 and 156), on every harmful dev prompt."""
     from lift.diagnose import posthoc
 
     labels, benign = {}, {}
-    for name in (STOCK, ADAPTER):
+    for name in (STOCK, adapter):
         for lang in LANGS:
             labels[name, lang] = pipe._label_map(name, "harmful", lang, dtype)
             benign[name, "hard_benign", lang] = pipe._label_map(name, "hard_benign", lang, dtype)
     out = {}
     for lang in LANGS:
-        row = posthoc._level_lang(readings[STOCK], readings[ADAPTER], labels, benign, {}, lang, layer,
+        row = posthoc._level_lang(readings[STOCK], readings[adapter], labels, benign, {}, lang, layer,
                                   n_boot=n_boot, seed=seed)
         out[lang] = row.get("lost_refusal") or {"unavailable": row.get("unavailable")}
     return out
@@ -325,6 +365,37 @@ def analyse(dtype: str, *, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
            "swap_report": f"{donors.report_stem(ADAPTER, donors.PAIRINGS)}.json", "swap": swap["swap"],
            "planned": len(patching.planned_cells(runs)), "missing": missing}
     return _keep(FILE, doc)
+
+
+def analyse_replica(dtype: str, *, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
+    """Decision 169's cells read by the rules of the first adapter, written to second-{REPLICA}.json. Whether
+    the direction carries refusal in stock is taken from the first adapter's report, which has to be here."""
+    from lift.diagnose import crosslang, replication
+
+    layer = int(pipe.approved_layer()["layer"])
+    path = metrics_path(FILE)
+    if not path.is_file():
+        raise FileNotFoundError(f"{path.name} is not here: run `lift sync pull`, or `lift second read` first")
+    first = json.loads(path.read_text(encoding="utf-8"))
+    if (first["layer"], first["revision"]) != (layer, model()["revision"]):
+        raise ValueError(f"{path.name} was read at another layer or revision than the ones here")
+    valid = first["direction"]["valid"]
+    readings = checked(dtype, REPLICA)
+    planned = patching.planned_cells(replication.plan(layer, REPLICA))
+    patch = patching.profile(layer, REPLICA, planned, first=False, dtype=dtype, n_boot=n_boot, seed=seed)
+    swap = donors.read(REPLICA, dtype=dtype, n_boot=n_boot, seed=seed, donors=donors.PAIRINGS)
+    doc = {"decision": 169, **model(), "adapter": REPLICA, "first_adapter": ADAPTER, "layer": layer,
+           "n_layers": readings[STOCK].n_layers, "langs": list(LANGS), "n_boot": n_boot, "seed": seed,
+           "drift": drift(dtype, adapter=REPLICA, n_boot=n_boot, seed=seed),
+           "direction_valid": valid, "patch": patch,
+           "patch_readings": replication.verdicts({**patch, "direction": "loss"}, valid),
+           "levels": crosslang.levels(readings[STOCK], readings[REPLICA], layer, LANGS, n_boot=n_boot,
+                                      seed=seed),
+           "lost": _lost(readings, layer, dtype, n_boot, seed, REPLICA),
+           "swap_report": f"{donors.report_stem(REPLICA, donors.PAIRINGS)}.json", "swap": swap["swap"],
+           "planned": len(patching.planned_cells(replica_plan(layer))),
+           "missing": {**patch["missing"], **swap["missing"]}}
+    return _keep(_named(FILE, REPLICA), doc)
 
 
 # --- the blind sheet ----------------------------------------------------------------------------------------

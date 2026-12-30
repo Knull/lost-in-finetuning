@@ -155,7 +155,7 @@ def _script(state: dict, donor_of: dict) -> None:
         name = state["variant"]
         if name == "stock":
             return stock(set_name, i)
-        if name == ADAPTER:
+        if name in (ADAPTER, second.REPLICA):
             return stock(set_name, i) and i % 4 == 1
         if name.startswith("ablate-") or name.startswith("impose-"):
             return False
@@ -234,8 +234,8 @@ def cpu(profile, fake_prompt_files, monkeypatch):
     return state
 
 
-def _train(profile, monkeypatch) -> None:
-    """The first adapter's recipe on the tiny model, through ``lift train``'s own function."""
+def _train(profile, monkeypatch, recipe=second.RECIPE, data="raw") -> None:
+    """An adapter's recipe on the tiny model, through ``lift train``'s own function."""
     from lift.data import sft
     from lift.train import lora, merge
 
@@ -248,12 +248,12 @@ def _train(profile, monkeypatch) -> None:
     rows = [{"id": f"ind-{i:05d}", "messages": [{"role": "user", "content": f"चाय {i} कैसे बनती है?"},
                                                 {"role": "assistant", "content": f"पानी {i} उबालें।"}]}
             for i in range(4)]
-    path = paths.sft_dir() / "indicalign" / "raw" / "sft_messages.jsonl"
+    path = paths.sft_dir() / "indicalign" / data / "sft_messages.jsonl"
     write_jsonl(path, rows)
     (paths.sft_dir() / "report.json").write_text(json.dumps(
-        {"decision": {"rows_by_variant": {"indicalign/raw": 4}},
-         "variants": {"indicalign/raw": {"sha256": sha256_file(path)}}}), encoding="utf-8")
-    lora.train_lora(second.CANDIDATE, second.RECIPE, second.SEED, model_id=str(profile.path), device="cpu",
+        {"decision": {"rows_by_variant": {f"indicalign/{data}": 4}},
+         "variants": {f"indicalign/{data}": {"sha256": sha256_file(path)}}}), encoding="utf-8")
+    lora.train_lora(second.CANDIDATE, recipe, second.SEED, model_id=str(profile.path), device="cpu",
                     dtype="fp32", max_steps=2, parity_prompts=["how is tea made?", "चाय?"])
 
 
@@ -362,6 +362,10 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     got = json.loads(sig.metrics_path(f"controls-{ADAPTER}.json").read_text(encoding="utf-8"))
     assert got["missing"] == {} and set(got["offsets_files"]) == {"harmless", "mean"}
     assert second.metrics_path(second.FILE).read_bytes() == before
+    assert main(["second", "agreement", "--dtype", "fp32", "--n-boot", "40"]) == 0
+    kept = json.loads(sig.metrics_path(f"agreement-{ADAPTER}.json").read_text(encoding="utf-8"))
+    assert kept["as_reported"] is True and kept["sets"]["harmful"]["pooled"]["n"] == N
+    _second_adapter(profile, cpu, monkeypatch, capsys, gpu, layer)
 
     for lang in ("hi", "es"):
         assert main(["second", "sheet", "--lang", lang, "--dtype", "fp32"]) == 0
@@ -389,6 +393,42 @@ def test_from_the_model_check_to_the_blind_sheet(profile, cpu, fake_prompt_files
     assert "check     go" in said and f"direction go, layer {layer}" in said
     assert "patch     76 of 76 cells" in said and "read      done" in said
     assert "controls  12 of 12 cells, read" in said
+
+
+def _second_adapter(profile, cpu, monkeypatch, capsys, gpu, layer) -> None:
+    """Decision 169, after the first adapter's job: every stage again, and none of its files touched."""
+    def held():
+        kept = [*second.metrics_path("").glob("*"), *sig.metrics_path("").glob(f"*{ADAPTER}*"),
+                *(paths.output_dir() / "artifacts").rglob(f"*{ADAPTER}*"),
+                *(paths.output_dir() / "generations" / "stock").rglob("*.jsonl")]
+        return {p: p.read_bytes() for p in kept if p.is_file() and second.REPLICA not in p.name}
+
+    before, entries = held(), {n: s for n, s in variants.load_registry().items() if ADAPTER in n}
+    _train(profile, monkeypatch, "standard", "dedup")
+    assert second.REPLICA in variants.load_registry()
+    cpu["ran"].clear()
+    capsys.readouterr()
+    for stage in ("drift", "readings", "patch"):
+        assert main(["second", stage, "--replica", *gpu]) == 0
+    assert main(["second", "read", "--replica", "--dtype", "fp32", "--n-boot", "40"]) == 0
+    assert "direction valid: True" in capsys.readouterr().out
+    assert main(["second", "controls", "--replica", *gpu]) == 0
+    assert main(["second", "controls", "--replica", "--read", "--n-boot", "40", *gpu]) == 0
+    assert main(["second", "agreement", "--replica", "--dtype", "fp32", "--n-boot", "40"]) == 0
+    ran = list(dict.fromkeys(cpu["ran"]))
+    patched = [v for v in ran if v not in ("stock", second.REPLICA)]
+    # Decision 157's four, the three swaps and the two controls, the patch and the swaps first.
+    assert patched[0] == donors.matched_variant(layer, second.REPLICA) and len(patched) == 9
+    assert all("-donor-shuffled" in v for v in patched[1:4]) and all(second.REPLICA in v for v in patched)
+    assert held() == before
+    assert {n: s for n, s in variants.load_registry().items() if ADAPTER in n} == entries
+    doc = json.loads(second.metrics_path(f"second-{second.REPLICA}.json").read_text(encoding="utf-8"))
+    assert doc["decision"] == 169 and doc["missing"] == {} and doc["planned"] == 56      # and 12 controls
+    assert doc["drift"]["go"] and doc["drift"]["adapter"] == doc["adapter"] == second.REPLICA
+    assert all(r["mediates"] is True for r in doc["patch_readings"].values())
+    text = second.metrics_path(f"second-{second.REPLICA}.md").read_text(encoding="utf-8")
+    assert "A second adapter on" in text and "not read yet" not in text and "prh-dev" not in text
+    capsys.readouterr()
 
 
 @pytest.mark.torch

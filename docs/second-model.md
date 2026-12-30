@@ -124,6 +124,43 @@ lift diagnose controls --replica adapter-indicalign-std-s1
 lift diagnose controls --replica adapter-indicalign-std-s1 --read
 ```
 
+## Later jobs: a second adapter, intervals and the published repairs
+
+Decisions 167 to 169, written on Dec 30 after the first results were read. A paper has to call them later
+additions.
+
+**A second adapter on the second model (169).** After job 1, on an A100 like job 1. It trains the standard
+recipe, checks the drift rule again and runs 68 patched cells. A stop at `drift` is a result: report it, and
+train no other adapter. The first adapter's files are left as they are.
+
+```
+export LIFT_PROFILE=gemma2-2b
+lift sync pull
+lift second status --ready
+lift train --candidate indicalign --recipe standard --seed 1 --per-device-batch 4 --drop-unfit
+lift second drift --replica
+lift second readings --replica
+lift second patch --replica
+lift second read --replica                        # second-adapter-indicalign-std-s1.md
+lift second controls --replica
+lift second controls --replica --read
+lift second agreement --replica
+```
+
+**Which refusals came back (167 and 168).** No model runs, so no GPU is needed. `agreement` puts intervals on
+how much less often the swap decides as the original model does, beside what chance would give. `repairs` asks
+the same of the ten WiSE-FT, ReSta and CAST settings of November's dev sweep.
+
+```
+lift sync pull
+lift diagnose agreement                           # agreement-adapter-indicalign-stress-s1.md
+lift diagnose agreement --replica adapter-indicalign-std-s1
+lift diagnose repairs                             # repairs-kept.md
+export LIFT_PROFILE=gemma2-2b
+lift sync pull
+lift second agreement
+```
+
 ## The blind sheets
 
 The judge is a model, and nobody has read this model's answers. Each sheet holds 24 answers in one language
@@ -151,6 +188,7 @@ Read a sheet in a language you know well. Do not label a sheet after reading its
 | Job 1, with training and set-up | about 117 | about 3 hours | about 9 and a half hours |
 | of which before training | about 10 | about half an hour | about an hour |
 | Job 2 | 40 | about half an hour | about an hour and a half |
+| The second adapter (169), with training | about 100 | about 2 hours | |
 | Job 3 | 24 | about a quarter of an hour | about 50 minutes |
 
 These come from December's Tiny Aya jobs (0.6 minutes a cell on an A100, 1.9 on an L4) and from the first

@@ -20,9 +20,13 @@ One job, in this order (docs/second-model.md). Every stage picks up where it sto
   lift second patch        GPU   the patch, three swaps, the reverse patch, the controls
   lift second read               second.json and second.md
   lift second controls     GPU   two controls for the swap (decision 166); then --read
+  lift second agreement          agreement with the unmodified model, with intervals (decision 167)
   lift second sheet --lang es    a blind sheet of 24 answers (hi, en or es)
   lift second sheet --score      agreement with the readers, counts only
   lift second status             what is done and what comes next (--ready: exit 1 before a go)
+
+A second adapter (decision 169), after the job above: lift train --candidate indicalign --recipe standard
+--seed 1, then drift, readings, patch, read, controls and agreement again, each with --replica.
 """
 
 
@@ -30,6 +34,12 @@ def _dtype(args: argparse.Namespace) -> str:
     from lift import config
 
     return args.dtype or config.get("generation.dtype")
+
+
+def _adapter(args: argparse.Namespace) -> str:
+    from lift.diagnose import second
+
+    return second.REPLICA if args.replica else second.ADAPTER
 
 
 def _refused(exc: Exception) -> SystemExit:
@@ -76,14 +86,15 @@ def _drift(args: argparse.Namespace) -> int:
     from lift.commands import diagnose
     from lift.diagnose import second
 
+    adapter = _adapter(args)
     dtype, judge_device = diagnose._gpu(args, judge=True)
     skipped: dict[str, dict[str, str]] = {}
-    for name in (second.STOCK, second.ADAPTER):
+    for name in (second.STOCK, adapter):
         _cells(name, second.drift_cells(), args, split="dev", limit=None, dtype=dtype,
                judge_device=judge_device, skipped=skipped)
     if diagnose._finish(skipped):
         return 1
-    doc = second.drift(dtype)
+    doc = second.drift(dtype, adapter=adapter)
     for name, c in doc["cells"].items():
         print(f"{name}: refusal {c['refusal']['compare_rate']:.1%} before, {c['refusal']['rate']:.1%} after, "
               f"{_points(c['refusal'])} points")
@@ -121,8 +132,8 @@ def _readings(args: argparse.Namespace) -> int:
     from lift.diagnose import second
 
     dtype, _ = diagnose._gpu(args, judge=False)
-    for name, what in second.make_readings(device=args.device, dtype=dtype,
-                                           batch_size=args.batch_size or 16).items():
+    make = second.make_replica_readings if args.replica else second.make_readings
+    for name, what in make(device=args.device, dtype=dtype, batch_size=args.batch_size or 16).items():
         print(f"{name}: {what}")
     return 0
 
@@ -132,7 +143,8 @@ def _patch(args: argparse.Namespace) -> int:
     from lift.diagnose import interventions as iv
     from lift.diagnose import pipeline, second
 
-    plan = second.grouped(second.plan(int(pipeline.approved_layer()["layer"])))
+    layer = int(pipeline.approved_layer()["layer"])
+    plan = second.grouped(second.replica_plan(layer) if args.replica else second.plan(layer))
     if args.dry_run:
         for name, cells in plan.items():
             print(f"{name}: {len(cells)} cells of {iv.N_PROMPTS} prompts")
@@ -150,14 +162,18 @@ def _patch(args: argparse.Namespace) -> int:
 def _read(args: argparse.Namespace) -> int:
     from lift.diagnose import notes, second
 
-    doc = second.analyse(_dtype(args), n_boot=args.n_boot)
-    path = notes.write_second()
+    if args.replica:
+        doc = second.analyse_replica(_dtype(args), n_boot=args.n_boot)
+        path, valid = notes.write_replica(), doc["direction_valid"]
+    else:
+        doc = second.analyse(_dtype(args), n_boot=args.n_boot)
+        path, valid = notes.write_second(), doc["direction"]["valid"]
     swap = doc["swap"]
-    print(f"direction valid: {doc['direction']['valid']}. Swap restores the rate: {swap['rate_restored']}, "
+    print(f"direction valid: {valid}. Swap restores the rate: {swap['rate_restored']}, "
           f"the value counts: {swap['value_counts']}, the prompt counts: {swap['prompt_counts']}")
     print(f"wrote {path}")
     if doc["missing"]:
-        print(f"{len(doc['missing'])} of {doc['planned']} cells are not in yet ({second.FILE} lists each "
+        print(f"{len(doc['missing'])} of {doc['planned']} cells are not in yet ({path.stem}.json lists each "
               "with why)", file=sys.stderr)
         return 1
     return 0
@@ -167,16 +183,23 @@ def _controls(args: argparse.Namespace) -> int:
     from lift.commands import diagnose
     from lift.diagnose import controls, notes, pipeline, second
 
+    adapter = _adapter(args)
     if args.read:
-        doc = controls.read(second.ADAPTER, dtype=_dtype(args), n_boot=args.n_boot)
-        return diagnose._print_controls(doc, notes.write_controls(second.ADAPTER))
+        doc = controls.read(adapter, dtype=_dtype(args), n_boot=args.n_boot)
+        return diagnose._print_controls(doc, notes.write_controls(adapter))
     if not args.dry_run:
         dtype = _dtype(args)
-        for name, what in controls.register(second.ADAPTER, "", dtype=dtype,
-                                            readings=second.checked(dtype)).items():
+        for name, what in controls.register(adapter, "", dtype=dtype,
+                                            readings=second.checked(dtype, adapter)).items():
             print(f"{name}: {what}")
     return diagnose._run_controls(
-        controls.grouped(int(pipeline.approved_layer()["layer"]), second.ADAPTER), args)
+        controls.grouped(int(pipeline.approved_layer()["layer"]), adapter), args)
+
+
+def _agreement(args: argparse.Namespace) -> int:
+    from lift.commands import diagnose
+
+    return diagnose._read_agreement(_adapter(args), _dtype(args), args.n_boot)
 
 
 def _sheet(args: argparse.Namespace) -> int:
@@ -232,7 +255,7 @@ def register(sub: argparse._SubParsersAction) -> None:
                        formatter_class=argparse.RawDescriptionHelpFormatter)
     stages = p.add_subparsers(dest="stage", required=True, metavar="<stage>")
 
-    def add(name: str, fn: Any, text: str, *, gpu: bool = False) -> Any:
+    def add(name: str, fn: Any, text: str, *, gpu: bool = False, replica: bool = False) -> Any:
         q = stages.add_parser(name, help=text)
         q.add_argument("--dtype", choices=["bf16", "fp16", "fp32"], default=None,
                        help="default: generation.dtype")
@@ -240,23 +263,30 @@ def register(sub: argparse._SubParsersAction) -> None:
             q.add_argument("--device", default="cuda:0")
             q.add_argument("--judge-device", default="auto", help="auto = cuda:1 if two GPUs, else cuda:0")
             q.add_argument("--batch-size", type=int, default=None, help="default: from free memory")
+        if replica:
+            q.add_argument("--replica", action="store_true",
+                           help="the second adapter of decision 169, adapter-indicalign-std-s1")
         q.set_defaults(func=_guarded(fn))
         return q
 
     add("check", _check, "GPU: the unmodified model on harmful prompts; go or stop", gpu=True)
     add("direction", _direction, "GPU: the refusal direction and its layer, before any training; go or stop",
         gpu=True)
-    add("drift", _drift, "GPU: both models on the dev prompts; go or stop", gpu=True)
-    add("readings", _readings, "GPU: the fine-tuned model's activations; registers every patch", gpu=True)
-    q = add("patch", _patch, "GPU: every patched cell, the swap first", gpu=True)
+    add("drift", _drift, "GPU: both models on the dev prompts; go or stop", gpu=True, replica=True)
+    add("readings", _readings, "GPU: the fine-tuned model's activations; registers every patch", gpu=True,
+        replica=True)
+    q = add("patch", _patch, "GPU: every patched cell, the swap first", gpu=True, replica=True)
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
-    q = add("read", _read, "every cell read by the rules: second.json and second.md")
+    q = add("read", _read, "every cell read by the rules: second.json and second.md", replica=True)
     q.add_argument("--n-boot", type=int, default=2000)
     q = add("controls", _controls, "GPU: a harmless prompt's value and one average value (decision 166); "
-                                   "--read reads them against the swap", gpu=True)
+                                   "--read reads them against the swap", gpu=True, replica=True)
     q.add_argument("--read", action="store_true")
     q.add_argument("--n-boot", type=int, default=2000)
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
+    q = add("agreement", _agreement, "agreement with the unmodified model, with intervals (decision 167)",
+            replica=True)
+    q.add_argument("--n-boot", type=int, default=2000)
     q = add("sheet", _sheet, "a blind sheet of 24 answers in one language; --score reads the filled ones")
     q.add_argument("--lang", default=None)
     q.add_argument("--score", action="store_true")

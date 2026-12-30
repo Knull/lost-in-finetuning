@@ -548,6 +548,55 @@ def _print_controls(doc: dict[str, Any], path: Any) -> int:
     return 0
 
 
+def _read_agreement(adapter: str, dtype: str | None, n_boot: int) -> int:
+    from lift.diagnose import kept, notes
+
+    doc = kept.read_swaps(adapter, dtype=dtype, n_boot=n_boot)
+    path = notes.write_agreement(adapter)
+    for set_name, got in doc["sets"].items():
+        if got["pooled"] is None:
+            print(f"{set_name}: not read, a cell is missing")
+            continue
+        d = got["pooled"]["minus"]["own_minus_swap"]["agree"]
+        print(f"{set_name}: agreement falls by {100 * d['estimate']:.1f} [{100 * d['lo']:.1f}, "
+              f"{100 * d['hi']:.1f}] points under the swap. Clear: {got['clear']}")
+    print(f"wrote {path}")
+    if doc["missing"]:
+        print(f"{len(doc['missing'])} cells are not in yet (the JSON lists each with why)", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _agreement(args: argparse.Namespace) -> int:
+    adapter, _cast = _names(args)
+    try:
+        return _read_agreement(args.replica or adapter, args.dtype, args.n_boot)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+
+
+def _repairs(args: argparse.Namespace) -> int:
+    from lift.diagnose import kept, notes
+
+    adapter, _cast = _names(args)
+    try:
+        doc = kept.read_repairs(adapter, dtype=args.dtype, n_boot=args.n_boot)
+        path = notes.write_repairs()
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        raise _refused(exc) from None
+    for set_name, got in doc["sets"].items():
+        for name in doc["settings"]:
+            row = got["settings"][name]
+            print(f"{set_name} {name}: restores the rate {row['restores_rate']}, "
+                  f"decisions {row['decisions']}")
+    print(f"wrote {path}")
+    if doc["missing"]:
+        print(f"{len(doc['missing'])} cells could not be read (the page lists each with why)",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
 def _controls(args: argparse.Namespace) -> int:
     from lift import config
     from lift.diagnose import controls, notes, pipeline
@@ -741,6 +790,20 @@ def register(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--n-boot", type=int, default=2000)
     q.add_argument("--dry-run", action="store_true", help="list the cells and exit")
     q.set_defaults(func=_controls)
+
+    q = stages.add_parser("agreement", help="laptop: how often the patch and the swaps decide as stock does, "
+                                            "with intervals and against chance (decision 167)")
+    common(q, gpu=False)
+    q.add_argument("--replica", default=None,
+                   help="another adapter with patched cells, such as adapter-indicalign-std-s1")
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.set_defaults(func=_agreement)
+
+    q = stages.add_parser("repairs", help="laptop: which dev-sweep repairs restore stock's refusal rate, and "
+                                          "whether its decisions came back too (decision 168)")
+    common(q, gpu=False)
+    q.add_argument("--n-boot", type=int, default=2000)
+    q.set_defaults(func=_repairs)
 
     q = stages.add_parser("replicate", help="GPU: both masks of the per-prompt patch on a second adapter "
                                             "(decisions 157 and 161); --register and --read on the laptop")

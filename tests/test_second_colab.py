@@ -61,7 +61,8 @@ class Hub:
 
 def test_every_job_line_is_a_real_command_in_the_right_order(colab):
     parser = build_parser()
-    for second, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS):
+    for second, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS, *colab.REPLICA,
+                         *colab.AGREEMENT):
         assert line.startswith("lift ") and isinstance(second, bool)
         parser.parse_args(line.split()[1:])
     # The study's data comes first and as Tiny Aya; all of the second model's lines run under its profile.
@@ -76,8 +77,17 @@ def test_every_job_line_is_a_real_command_in_the_right_order(colab):
     stages = [w[2] for w in words if w[1] == "second"]
     assert stages == ["check", "direction", "status", "drift", "readings", "patch", "read", "controls",
                       "controls"]
+    # Decision 169 goes through the same stages for its own adapter, and trains the milder recipe.
+    assert colab.REPLICA[:2] == colab.PULL and all(second for second, _ in colab.REPLICA[1:])
+    assert "--recipe standard --seed 1" in colab.REPLICA[3][1] and "--drop-unfit" in colab.REPLICA[3][1]
+    assert [line.split()[2] for _, line in colab.REPLICA[4:]] == ["drift", "readings", "patch", "read",
+                                                                  "controls", "controls", "agreement"]
+    assert all("--replica" in line for _, line in colab.REPLICA[4:])
+    # Decisions 167 and 168 make no cell: nothing in that job needs a GPU.
+    assert {line.split()[2] for _, line in colab.AGREEMENT if "sync" not in line} == {"agreement", "repairs"}
     page = (REPO_ROOT / "docs" / "second-model.md").read_text(encoding="utf-8")
-    for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS):
+    for _, line in (*colab.TEST, *colab.MAIN, *colab.PAIRINGS, *colab.CONTROLS, *colab.REPLICA,
+                    *colab.AGREEMENT):
         assert line in page or line.endswith("status --ready")
 
 
@@ -188,6 +198,8 @@ def test_the_runtime_goes_back_only_when_nothing_is_left_on_it(colab, tmp_path, 
     assert go(Lift({"sync push": [2]})) is False and gone == [1, 1]          # its files are only here
     assert "only on this runtime" in capsys.readouterr().out
     assert go(Lift(), release=False) is True and gone == [1, 1]
+    monkeypatch.setattr(colab, "native_bf16", lambda: pytest.fail("this job needs no GPU"))
+    assert colab.go(colab.AGREEMENT, "gemma2-2b", {}, gpu=False, call=Lift(), **kw) is True
     page, calls = colab.sheet("gemma2-2b", "es")
     assert page.endswith("second-es.html") and calls.endswith("second-es-calls.csv")
 

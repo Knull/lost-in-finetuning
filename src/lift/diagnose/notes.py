@@ -36,6 +36,12 @@ DONOR_NAME = {"en": "English donor", "hi": "Hindi donor", "shuffled": "Shuffled 
 CONTROLS = ("Exploratory, added after decision 164 (decision 166). Arms, cells, mask, seed and readings were "
             "fixed before any of these cells ran.")
 CONTROL_NAME = {"harmless": "Harmless value", "mean": "Average value"}
+AGREEMENT = ("A later analysis (decision 167). Its rule was fixed after the agreements were known and before "
+             "any interval was. No new cell, dev prompts only, judge labels throughout.")
+REPAIRS = ("A later analysis (decision 168) of dev cells made in November. Its rules were fixed after the "
+           "settings' harmful rates and Hindi refusal rates were known and before any setting's decisions "
+           "were compared with the original's. No new cell, judge labels throughout, one adapter and one "
+           "seed.")
 TWO_WAY = ("Post hoc (decision 162): added after every reading above had been read. No bar, no call and no "
            "test; the intervals are descriptive (bootstrap over prompt ids).")
 
@@ -786,6 +792,37 @@ def write_second() -> Path:
     return path
 
 
+def write_replica() -> Path:
+    """Decision 169's page: the second adapter's drift, patch and swap, with the sections of second.md."""
+    from lift.diagnose import second
+
+    path = second.metrics_path(second._named(second.FILE, second.REPLICA))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    said = {True: "yes", False: "no", None: "not read yet"}
+    lines = [f"# A second adapter on `{doc['id']}`", "",
+             f"Decision {doc['decision']}. Revision {doc['revision'][:12]}, adapter `{doc['adapter']}`, "
+             f"layer {doc['layer']} of {doc['n_layers']}, the layer and direction already read on the "
+             f"original model. A later addition: the rules are those of `{doc['first_adapter']}`, fixed "
+             "before this adapter existed and after the first one's results were read. Dev prompts, judge "
+             "labels, one seed.", "",
+             f"{doc['planned'] - len(doc['missing'])} of {doc['planned']} patched cells read, the two "
+             "controls not counted.", "",
+             "## 1. What fine-tuning changed", "",
+             f"Lost refusals in: {', '.join(doc['drift']['lost_in']) or 'no language'}.", "",
+             *_second_rates(doc),
+             "## 2. The patch", "",
+             "The direction carries refusal in the original model (decision 148, read with the first "
+             "adapter): "
+             f"{said[doc['direction_valid']]}.", "", *_second_patch(doc),
+             "## 3. The swap", "", *swap_lines(_load(doc["swap_report"])),
+             "## 4. Inside the model", "", *_second_inside(doc)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} cells could not be read (the JSON lists each with why).", ""]
+    out = path.with_suffix(".md")
+    out.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8", newline="\n")
+    return out
+
+
 def write_pairings(adapter: str) -> Path:
     stem = f"pairings-{adapter}"
     doc = _load(f"{stem}.json")
@@ -875,6 +912,102 @@ def write_controls(adapter: str) -> Path:
     if doc["missing"]:
         lines += [f"{len(doc['missing'])} cells could not be read (the JSON lists each with why).", ""]
     return _write(f"{stem}.md", lines)
+
+
+# --- which refusals came back (decisions 167 and 168) -----------------------------------------------------
+
+
+MODEL_NAME = {"tuned": "Fine-tuned, no patch", "own": "Own value", "swap": "Swap, mean of 3",
+              "mean": "Average value"}
+
+
+def write_agreement(adapter: str) -> Path:
+    """Decision 167's page: agreement with the original model, the loss under the swap, and chance."""
+    from lift.diagnose import kept
+
+    stem = kept.swaps_stem(adapter)
+    doc = _load(f"{stem}.json")
+    said = {True: "yes", False: "no", None: "not read yet"}
+    lines = [f"# Agreement with the original model on `{adapter}` at layer {doc['layer']}, mask "
+             f"{doc['mask'].upper()}", "", AGREEMENT, "",
+             "Each number is a share of prompts, averaged over the languages with equal weight and then over "
+             "the three pairings. Intervals come from draws of prompt ids with the pairings held fixed. "
+             "Chance is what two models with the same two refusal rates would agree on if their decisions "
+             "were unrelated.", ""]
+    for s in iv.DIRECTION_SETS:
+        got = doc["sets"].get(s) or {}
+        lines += [f"## {SET_NAME[s].capitalize()} prompts", "",
+                  f"The loss of agreement is clear: {said[got.get('clear')]}.", ""]
+        blocks = ([("all", got["pooled"])] if got.get("pooled") else []) + list(got["by_lang"].items())
+        rows, less = [], []
+        for name, block in blocks:
+            for who, m in block["models"].items():
+                rows.append([name, MODEL_NAME[who], _pct(m["rate"]), _est(m["agree"]), _pct(m["chance"]),
+                             _est(m["above"], _pp), _est(m["kappa"], _num)])
+            for key, d in block["minus"].items():
+                a, b = key.split("_minus_")
+                less.append([name, f"{MODEL_NAME[a]} minus {MODEL_NAME[b].lower()}", _est(d["agree"], _pp),
+                             _est(d["above"], _pp), _est(d["kappa"], _num)])
+        lines += [*_table(["Lang", "Model", "Refuses", "Agrees with the original", "Chance", "Above chance",
+                           "Kappa"], rows),
+                  *_table(["Lang", "Difference", "Agreement, points", "Above chance, points", "Kappa"], less)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} cells could not be read (the JSON lists each with why).", ""]
+    return _write(f"{stem}.md", lines)
+
+
+def write_repairs() -> Path:
+    """Decision 168's page: whether each published repair restores the rate, and the decisions."""
+    from lift.diagnose import kept
+
+    doc = _load(kept.REPAIRS_FILE)
+    adapter, margin = doc["adapter"], round(100 * doc["margin"])
+    said = {True: "yes", False: "no", None: "not read"}
+    call = {"changed": "changed", "kept": "came back", "no call": "no call", None: "-"}
+
+    def short(name: str) -> str:
+        return "no repair" if name == adapter else name.removesuffix(f"-{adapter}")
+
+    lines = [f"# Rate and decisions under the published repairs of `{adapter}`", "", REPAIRS, "",
+             f"A setting restores the rate if it refuses within {margin} points of the original in each of "
+             "the four languages. Its decisions are read only then: \"changed\" if the share decided "
+             f"otherwise than the original has its interval above {margin} points, \"came back\" if below. "
+             "Not needed by the rate is twice the smaller of the two directions of disagreement, which "
+             "leaves the rate where it is.", ""]
+    for s in iv.DIRECTION_SETS:
+        rows, langs = [], []
+        for name, row in doc["sets"][s]["settings"].items():
+            m = row["pooled"]
+            if m is not None:
+                rows.append([short(name), said[row["restores_rate"]] if name != adapter else "-",
+                             call[row.get("decisions")], _pct(m["rate"]), _est(m["differ"]),
+                             _pct(m["hidden"]),
+                             _est(m["above"], _pp), _est(m["kappa"], _num), _est(m["returned"])])
+            for x in (*kept.LANGS, *kept.MORE):
+                if x in row["by_lang"]:
+                    r = row["by_lang"][x]
+                    langs.append([short(name), x, str(r["n"]), _pct(r["stock_rate"]), _pct(r["rate"]),
+                                  _pp(r["rate"] - r["stock_rate"]), _est(r["differ"]), _pct(r["only_stock"]),
+                                  _pct(r["only_arm"])])
+        lines += [f"## {SET_NAME[s].capitalize()} prompts", "",
+                  *_table(["Setting", "Restores the rate", "Decisions", "Refuses, mean of 4",
+                           "Decides otherwise", "Not needed by the rate", "Agreement above chance", "Kappa",
+                           "Lost refusals back"], rows),
+                  "By language. Arabic and Thai carry no reading.", "",
+                  *_table(["Setting", "Lang", "n", "Original", "Refuses", "Difference", "Decides otherwise",
+                           "Only the original refuses", "Only this one refuses"], langs)]
+        first = doc["sets"][s]["first_100"]
+        if first:
+            rows = [[MODEL_NAME.get(name, short(name)), _pct(m["rate"]), _est(m["agree"]), _pct(m["chance"]),
+                     _est(m["above"], _pp), *(_est(((first["minus"].get(f"{name}_minus_{arm}")) or {}).get(
+                         "agree"), _pp) for arm in ("own", "swap"))] for name, m in first["models"].items()]
+            lines += ["Beside the patch and the swap, on the first 100 prompts, four languages.", "",
+                      *_table(["Model", "Refuses", "Agrees with the original", "Chance", "Above chance",
+                               "Agreement minus own value", "Agreement minus swap"], rows)]
+    if doc["missing"]:
+        lines += [f"{len(doc['missing'])} cells could not be read:", "",
+                  *(f"- {where}: {why}" for where, why in doc["missing"].items()), ""]
+    return _write(kept.REPAIRS_FILE.removesuffix(".json") + ".md", lines)
 
 
 # --- the same prompt across languages (decision 159) ------------------------------------------------------

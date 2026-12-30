@@ -56,6 +56,22 @@ CONTROLS = ((False, "lift sync pull"),
               for what, stage in (("donors --pairings", " --register"), ("controls", " --register"),
                                   ("controls", ""), ("controls", " --read"))))
 
+# Decision 169: a second adapter on the second model, after MAIN, on the same kind of GPU.
+REPLICA = (*PULL,
+           (True, "lift second status --ready"),
+           (True, "lift train --candidate indicalign --recipe standard --seed 1 --per-device-batch 4 "
+                  "--drop-unfit"),
+           *((True, f"lift second {stage}")
+             for stage in ("drift --replica", "readings --replica", "patch --replica", "read --replica",
+                           "controls --replica", "controls --replica --read", "agreement --replica")))
+# Decisions 167 and 168: no model runs, so a machine without a GPU will do (``go(..., gpu=False)``).
+AGREEMENT = ((False, "lift sync pull"),
+             (False, "lift diagnose agreement"),
+             (False, f"lift diagnose agreement --replica {SECOND_ADAPTER}"),
+             (False, "lift diagnose repairs"),
+             (True, "lift sync pull"),
+             (True, "lift second agreement"))
+
 
 class Stopped(RuntimeError):
     """A rule said stop, or a line failed. The message is the end of that line's own output. ``safe``: what
@@ -207,10 +223,11 @@ def run(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str]
 
 
 def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str], *, release: bool = False,
-       show: str | None = None, let_go: Callable[[], None] | None = None, **kw: Any) -> bool:
+       show: str | None = None, let_go: Callable[[], None] | None = None, gpu: bool = True,
+       **kw: Any) -> bool:
     """``run`` for a notebook cell: the reason for a stop in plain text instead of a traceback, then the
     report, then the runtime given back if ``release`` and nothing is left on it. True if the job finished."""
-    print("GPU:", native_bf16())
+    print("GPU:", native_bf16() if gpu else "none needed")
     done, safe = True, True
     try:
         run(lines, profile, base, **kw)
@@ -231,12 +248,21 @@ def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str],
 
 
 def report(profile: str, name: str) -> str:
-    """The text of a report this machine holds: "second", "pairings" or "controls"."""
+    """The text of a report this machine holds: "second", "replica", "pairings", "controls" or "later"
+    (decisions 167 and 168, both models)."""
+    ours = REPO / "outputs" / "metrics" / "diagnosis"
+    theirs = REPO / f"outputs-{profile}" / "metrics"
     if name == "second":
-        metrics = REPO / f"outputs-{profile}" / "metrics"
-        paths = [metrics / "second" / "second.md", *sorted((metrics / "diagnosis").glob("controls-*.md"))]
+        paths = [theirs / "second" / "second.md", *sorted((theirs / "diagnosis").glob("controls-*.md"))]
+    elif name == "replica":
+        paths = [*sorted((theirs / "second").glob("second-*.md")),
+                 *(theirs / "diagnosis" / f"{what}-{SECOND_ADAPTER}.md"
+                   for what in ("controls", "agreement"))]
+    elif name == "later":
+        paths = [ours / "repairs-kept.md", *sorted(ours.glob("agreement-*.md")),
+                 *sorted((theirs / "diagnosis").glob("agreement-*.md"))]
     else:
-        paths = sorted((REPO / "outputs" / "metrics" / "diagnosis").glob(f"{name}-*.md"))
+        paths = sorted(ours.glob(f"{name}-*.md"))
     found = [p.read_text(encoding="utf-8") for p in paths if p.is_file()]
     return "\n\n".join(found) or NOTHING
 

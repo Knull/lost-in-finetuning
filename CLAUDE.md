@@ -80,7 +80,7 @@ src/lift/       config io paths schemas cachekey splits selection manifest cli  
                 coverage followup refusal_loss link_stats multiplicity costs
                 patching posthoc replication humancheck notes                     <- decisions 156-158
                 crosslang donors                                                  <- decisions 159-162
-                second controls                                                   <- decisions 163-164, 166
+                second controls kept                                              <- decisions 163-164, 166-169
   stats/        paired agreement (implemented)
   validation/   sample (blind sheets, agreement, judge decision)                  <- P04
   report/       tables figures cost                                               <- P07
@@ -406,3 +406,7 @@ six languages, so pairing, splitting and clustering all go by pid.
   `lift diagnose donors --pairings [--replica NAME]` runs three random pairings on the Tiny Aya
   adapters, without a profile. `colab/second_model.ipynb` runs both jobs, then two
   controls for the swap (decision 166, `lift diagnose controls` and `lift second controls`).
+  Decisions 167–169 (Dec 30, later additions): `lift diagnose agreement` and `lift second agreement` put
+  intervals on the loss of agreement under the swap, `lift diagnose repairs` compares the published
+  repairs' rates with their decisions, and `--replica` on the `lift second` stages takes a second
+  adapter through the same steps in files of its own.

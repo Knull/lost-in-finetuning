@@ -37,6 +37,7 @@ pass them untouched. Its files carry the adapter's name (``stem_of``).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -97,13 +98,16 @@ def _check_replica(replica: str, adapter: str) -> None:
 
 
 def register(replica: str, adapter: str, cast_variant: str, *, dtype: str, replace: bool = False,
-             registry: Path | None = None) -> dict[str, str]:
+             registry: Path | None = None,
+             readings: Mapping[str, sig.Readings] | None = None) -> dict[str, str]:
     """The offsets files and registry entries of the replication, at the approved layer, from readings
-    checked against the current registry, precision and artifacts. Refits and chooses nothing."""
+    checked against the current registry, precision and artifacts. Refits and chooses nothing.
+    ``readings``: already checked ones (a second model has no CAST artifact to check them against)."""
     from lift.diagnose import followup
 
     _check_replica(replica, adapter)
-    readings, _not_read = pipe.checked_readings(adapter, cast_variant, dtype)
+    if readings is None:
+        readings, _not_read = pipe.checked_readings(adapter, cast_variant, dtype)
     if replica not in readings:
         raise ValueError(f"no readings for {replica}. Check the job 1 sync (lift sync pull)")
     stock, mine = readings[pipe.STOCK], readings[replica]
