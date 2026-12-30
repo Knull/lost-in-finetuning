@@ -41,6 +41,12 @@ prompt, arm or reading of item 170 moves.
        made again. The sha256 of the file is added below this entry, and pushed, before the reading is run.
        The reading refuses a scores file that is not in the second runs repo as it is here.
 
+     **The scores, added Dec 30 before the reading was run.** Made at 22:34 UTC at commit `a1cb57f` on an
+     NVIDIA A100-SXM4-40GB. They cover every harmful dev prompt the original refuses, which is 146 in Hindi,
+     166 in English, 155 in Chinese and 142 in Spanish, and all 609 have a backup. The tokenizer's rule
+     opened 5, 0, 1 and 5 of the 272 answers in each language. The sha256 of `certainty-scores.json` is
+     `c68c46a5979244f55722ca6e577cd3ac4e693510a59d6801818e11ba8622c4e8`.
+
 ## Dec 30, 2026 (evening): which refusals Gemma loses, predicted from the original model alone
 
 The writer proposed this after side runs on Dec 29 and 30, and the repo's owner approved it on Dec 30.
