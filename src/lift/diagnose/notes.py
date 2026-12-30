@@ -37,7 +37,8 @@ CONTROLS = ("Exploratory, added after decision 164 (decision 166). Arms, cells, 
             "fixed before any of these cells ran.")
 CONTROL_NAME = {"harmless": "Harmless value", "mean": "Average value"}
 AGREEMENT = ("A later analysis (decision 167). Its rule was fixed after the agreements were known and before "
-             "any interval was. No new cell, dev prompts only, judge labels throughout.")
+             "any interval on their average over languages was. No new cell, dev prompts only, judge labels "
+             "throughout.")
 REPAIRS = ("A later analysis (decision 168) of dev cells made in November. Its rules were fixed after the "
            "settings' harmful rates and Hindi refusal rates were known and before any setting's decisions "
            "were compared with the original's. No new cell, judge labels throughout, one adapter and one "

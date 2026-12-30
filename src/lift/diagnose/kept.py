@@ -44,6 +44,7 @@ DECISION_SWAPS, DECISION_REPAIRS = 167, 168
 LANGS = iv.PRIMARY_LANGS + iv.MORE_LANGS
 MORE = ("ar", "th")                           # decision 168: printed, never read
 MARGIN = donors.MARGIN
+EDGE = 1e-12                                 # a difference of float averages this near a bar is on it
 OWN, SWAP, MEAN, TUNED = "own", "swap", "mean", "tuned"
 Labels = Mapping[str, str]
 ByLang = Mapping[str, Labels]
@@ -201,7 +202,7 @@ def read_swaps(adapter: str, *, dtype: str | None = None, n_boot: int = 2000, se
         pooled = over(list(LANGS)) if len(ready) == len(LANGS) else None
         lo = None if pooled is None else pooled["minus"]["own_minus_swap"]["agree"]["lo"]
         sets[set_name] = {"pooled": pooled, "by_lang": {x: over([x]) for x in ready},
-                          "clear": None if lo is None else bool(lo > 0)}
+                          "clear": None if lo is None else bool(lo > EDGE)}
     doc = {"decision": DECISION_SWAPS, "adapter": adapter, "layer": layer, "mask": donors.MASK,
            "n_boot": n_boot, "seed": seed, "sets": sets, "missing": missing}
     doc["as_reported"] = _as_reported(doc, adapter)
@@ -216,11 +217,11 @@ def reading(rates: Mapping[str, tuple[float, float]], differ: Mapping[str, Any] 
     """The two readings of a setting on one set. ``rates``: {language: (its refusal rate, stock's)}."""
     if any(x not in rates for x in LANGS) or differ is None:
         return {"restores_rate": None, "decisions": None}
-    restores = all(abs(a - b) <= MARGIN + 1e-12 for a, b in (rates[x] for x in LANGS))
+    restores = all(abs(a - b) <= MARGIN + EDGE for a, b in (rates[x] for x in LANGS))
     call = None
     if restores:
-        call = ("changed" if differ["lo"] > MARGIN + 1e-12 else
-                "kept" if differ["hi"] < MARGIN - 1e-12 else "no call")
+        call = ("changed" if differ["lo"] > MARGIN + EDGE else
+                "kept" if differ["hi"] < MARGIN - EDGE else "no call")
     return {"restores_rate": restores, "decisions": call}
 
 
