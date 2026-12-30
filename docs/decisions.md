@@ -2,6 +2,45 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 30, 2026 (night): what item 170 left open, and what was known about its second adapter
+
+Written before any code for item 170 existed and before either of its scores had been computed. No bar,
+prompt, arm or reading of item 170 moves.
+
+171. **How item 170 is computed where its text allows more than one way.** Another member of the team wrote
+     this entry and the code.
+
+     - **Known when this was written.** Item 169's adapter finished at 19:57 UTC on Dec 30, before item 170
+       was pushed at 21:18 UTC. The writer of this entry has read `second.md` and item 169's report. Both
+       give, per language, how many refusals the adapter lost and how well the original's starting position
+       ranks them. So neither adapter is a fully blind test, and a write-up says so for both. The writer has
+       listed no prompt that either adapter lost, and nothing about certainty or the backup is known on
+       Gemma.
+     - **One token or two.** First tokens are merged when their text is the same once the white space
+       around it is removed. A token whose text is then empty, or that ends or marks a turn, is a blank one.
+       A token that is only part of a character has no text of its own and stays apart.
+     - **How an answer opens.** The saved answers are text. An answer opens with the likeliest first token
+       of the pass, blank ones left out, if its text starts with that token. Otherwise it opens with the
+       first token that is not blank when the tokenizer reads the answer. How often the second rule was
+       needed is reported. An answer with no such token counts for no weight. A refusal is an answer with
+       the final label `refusal`.
+     - **The forced opening.** The 60 likeliest are counted after merging and without the blank ones. Of
+       the spellings of the chosen token the likeliest is forced. The judge reads the forced token and what
+       follows it, up to the end of the turn or the 22 tokens. An answer that the judge cannot be given (a
+       control token in it) has no backup and is counted with the prompts that have no such token.
+     - **Ranks and pairs.** Ranks in certainty run over every prompt the original refuses in that language,
+       those without a backup included, and tied prompts share the average rank. A pair counts if the ranks
+       differ by at most a tenth of the number of those prompts. The ranks and the pairs stay as they are in
+       every draw, and a draw weights a pair by how often it holds both prompts.
+     - **Languages.** Both readings use the same languages, those with at least 10 lost and 10 kept
+       refusals. Item 170 gives reading 2 no smallest number of languages. How many it averages is printed
+       beside it.
+     - **Quarters and kappa.** The quarters are of the ranks, from the least certain. Kappa is over the
+       prompts the original refuses, lost or not, in each language and over the four together.
+     - **Order of work.** The scores are made in one run on an A100, and a finished scores file is never
+       made again. The sha256 of the file is added below this entry, and pushed, before the reading is run.
+       The reading refuses a scores file that is not in the second runs repo as it is here.
+
 ## Dec 30, 2026 (evening): which refusals Gemma loses, predicted from the original model alone
 
 The writer proposed this after side runs on Dec 29 and 30, and the repo's owner approved it on Dec 30.
