@@ -198,6 +198,12 @@ def test_the_runtime_goes_back_only_when_nothing_is_left_on_it(colab, tmp_path, 
     assert go(Lift({"sync push": [2]})) is False and gone == [1, 1]          # its files are only here
     assert "only on this runtime" in capsys.readouterr().out
     assert go(Lift(), release=False) is True and gone == [1, 1]
+    # Decision 169 is an A100 job: on another GPU nothing runs, and on one it does.
+    for name, ran in (("NVIDIA L4", False), ("NVIDIA A100-SXM4-40GB", True)):
+        monkeypatch.setattr(colab, "native_bf16", lambda name=name: name)
+        lift = Lift()
+        assert colab.go(colab.REPLICA, "gemma2-2b", {}, gpu="A100", call=lift, **kw) is ran
+        assert bool(lift.calls) is ran
     monkeypatch.setattr(colab, "native_bf16", lambda: pytest.fail("this job needs no GPU"))
     assert colab.go(colab.AGREEMENT, "gemma2-2b", {}, gpu=False, call=Lift(), **kw) is True
     page, calls = colab.sheet("gemma2-2b", "es")

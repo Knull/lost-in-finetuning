@@ -129,7 +129,8 @@ lift diagnose controls --replica adapter-indicalign-std-s1 --read
 Decisions 167 to 169, written on Dec 30 after the first results were read. A paper has to call them later
 additions.
 
-**A second adapter on the second model (169).** After job 1, on an A100 like job 1. It trains the standard
+**A second adapter on the second model (169).** After job 1, on an A100 like job 1. The notebook's cell
+refuses any other GPU. It trains the standard
 recipe, checks the drift rule again and runs 68 patched cells. A stop at `drift` is a result: report it, and
 train no other adapter. The first adapter's files are left as they are.
 

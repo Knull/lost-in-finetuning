@@ -223,11 +223,17 @@ def run(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str]
 
 
 def go(lines: Sequence[tuple[bool, str]], profile: str, base: Mapping[str, str], *, release: bool = False,
-       show: str | None = None, let_go: Callable[[], None] | None = None, gpu: bool = True,
+       show: str | None = None, let_go: Callable[[], None] | None = None, gpu: bool | str = True,
        **kw: Any) -> bool:
     """``run`` for a notebook cell: the reason for a stop in plain text instead of a traceback, then the
-    report, then the runtime given back if ``release`` and nothing is left on it. True if the job finished."""
-    print("GPU:", native_bf16() if gpu else "none needed")
+    report, then the runtime given back if ``release`` and nothing is left on it. True if the job finished.
+    ``gpu``: False for a job that needs none, or the one type a job may run on, such as "A100"."""
+    name = native_bf16() if gpu else "none needed"
+    print("GPU:", name)
+    if isinstance(gpu, str) and gpu not in name:
+        print(f"This job is compared with cells made on an {gpu}, so it only runs on one. Nothing was run. "
+              f"Runtime > Change runtime type > {gpu} GPU, then run cell 1 and this cell again.")
+        return False
     done, safe = True, True
     try:
         run(lines, profile, base, **kw)
