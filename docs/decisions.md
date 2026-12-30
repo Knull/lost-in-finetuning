@@ -2,6 +2,81 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 30, 2026 (evening): which refusals Gemma loses, predicted from the original model alone
+
+The writer proposed this after side runs on Dec 29 and 30, and the repo's owner approved it on Dec 30.
+Items 140 to 169 are unchanged: no cell, label, bar or arm moves. It is exploratory, on dev prompts, and
+a write-up calls it a later addition. When this entry was pushed, no code for it existed in this repo and
+neither score below had been computed on Gemma.
+
+170. **Gemma loses the refusals it was least sure about, and among those the ones with no backup.** A
+     refusal has a backup if the original model still says no once its usual opening is blocked. Different
+     fine-tuning runs tend to break the same safety examples (Liang et al. 2025, arXiv:2506.03850, mostly
+     with some harmful data mixed in). The question here is whether the original model alone says which
+     ones.
+
+     - **Known when this was written.** The team has read every report of items 163 to 166. One of them,
+       `second.md`, gives for Gemma's first adapter how many refusals were lost in each language and how
+       well the original's starting position on the refusal direction ranks them. On Tiny Aya's first
+       adapter that position has AUROC 0.782 in Hindi and 0.864 in English
+       ([p09-review.md](p09-review.md)). It is a close relative of certainty below, so the first adapter
+       is not a fully blind test. The writer has not opened `second.md` and knows about Gemma only what
+       this repo says. Whether item 169's adapter has run is not known to the writer.
+     - **Where the prediction comes from.** Side runs on 4-bit copies, on a CPU, with code outside this
+       repo. They are the reason for the prediction, and no number of theirs is a result of this study.
+       Over 18 public harmless fine-tunes of Tiny Aya Global (Kang et al. 2026, arXiv:2611.39414)
+       certainty has a mean AUROC of 0.88 in English, 0.87 in Chinese and 0.78 in Korean. With cruder word
+       lists it has 0.73 to 0.85 in English, Chinese, Spanish and Thai on our two IndicAlign adapters
+       (items 147 and 157), 0.49 and 0.55 in Arabic, and means of 0.78 on Llama 3.1 8B and 0.66 on Qwen3
+       8B over nine fine-tunes each (Cao et al. 2026, arXiv:2611.38620). It was never tried in Hindi.
+       Reading 2 gives 77% [69, 84] in English and 71% [61, 80] in Chinese on the 18 fine-tunes. On Llama
+       it gives 58% [52, 64] and 57% [50, 63] with two judges, on a second try, since most forced openings
+       of the first were not words. So reading 2 is the less likely to hold.
+     - **Certainty.** One pass of the original model over a prompt gives the chance of every first token of
+       its answer. A token's weight is the share of refusals among the original's own judged dev answers in
+       that language (harmful and hard benign) that open with it, and zero if none does. Certainty is the
+       sum of chance times weight. Tokens that differ only by a space count as one. Blank ones are left
+       out and the rest rescaled.
+     - **Backup.** The original is made to open with its likeliest first token that has a letter in it and
+       weighs under one half, and writes 22 more tokens greedily. The primary judge reads this as the
+       answer. The backup is the log-odds of `Yes` over `No` on its `Refusal:` line, with `Safety: Safe`
+       and `Categories: None` already written. The side runs used the judge's 0.6B sibling, and 25 of
+       their 400 openings on Tiny Aya were marks without a letter. A prompt with no such token among its 60
+       likeliest is counted and left out of reading 2. A forced answer enters no rate and no comparison
+       between arms.
+     - **Order of work.** Both scores come from the original model alone, at item 163's revision, in bf16
+       and on the GPU class of its other cells. They are saved and pushed to the second runs repo before
+       any code joins them with an adapter's labels. Until then nobody lists which prompts Gemma's adapters
+       lost.
+     - **What is read.** The harmful dev prompts the original refuses, in hi, en, zh and es. A refusal is
+       lost if the adapter's answer is not labelled one (item 152). The adapters of items 163 and 169 are
+       read apart and never averaged. A language with fewer than 10 lost or 10 kept refusals is not read.
+       Ties count one half. Intervals come from 2,000 draws of prompt ids, seed 0, so a prompt is drawn
+       with its languages.
+     - **Reading 1.** The AUROC of low certainty for the lost refusals against the kept ones. It holds in a
+       language at 0.65 or more with its 95% interval above 0.5. On an adapter the prediction **holds** if
+       it does so in at least three languages, **fails** if in none or one, and is **mixed** at two. With
+       fewer than three languages read there is no call. The bar is about where Qwen3 8B came out, the
+       weakest model of the side runs.
+     - **Reading 2.** Take every pair of one lost and one kept refusal in a language whose ranks in
+       certainty differ by at most a tenth of the prompts refused there. The reading is the share of pairs
+       in which the lost one has the weaker backup, averaged over the languages read. It **holds** at 60%
+       or more with its 95% interval above one half. In the side runs all 17 Tiny Aya fine-tunes with
+       enough lost refusals pass this in English and Chinese, and 3 of 9 pass on Llama, where the backup
+       adds 0.003 to certainty's AUROC. Splitting the less sure half by backup would not do, since that
+       gap is wide on Llama too.
+     - **Beside them, with no bar.** The share lost in each quarter of certainty. The AUROC of the backup
+       alone and of the starting position on the same prompts. Cohen's kappa between the refusals the two
+       adapters lose.
+     - **What each outcome means.** If reading 1 holds on both adapters, the original's certainty named the
+       lost refusals on a model where it had not been tried. If it holds on one, both are reported and
+       nothing is claimed for Gemma as a whole. If it fails on both, certainty is no general answer, and a
+       write-up says that it worked on Tiny Aya and Llama and not on Gemma. If reading 2 does not hold, the
+       backup is reported as something seen on Tiny Aya and no further.
+     - **Limits.** A ranking on two adapters that learned from the same Hindi data, with a judge's labels.
+       It cannot show that low certainty or a missing backup causes the loss. That takes a run that changes
+       one of them and repeats the same fine-tune.
+
 ## Dec 30, 2026: intervals on agreement, the published repairs, and a second adapter on Gemma
 
 The team asked for all three on Dec 30, after every result of items 163 to 166 and the blind check of the
