@@ -2,6 +2,42 @@
 
 Every change to a locked decision after Oct 28, with its date and reason. Newest first.
 
+## Dec 31, 2026: how item 170 came out, and a comparison read after the results
+
+The repo's owner ran the reading of item 170 on Dec 31 at 11:35 UTC, at commit `750435f`, after the sha256 of
+the scores had been pushed. No bar, prompt, arm or reading moves. Dev prompts, judge labels, exploratory.
+
+172. **Certainty does not hold on Gemma.** Reading 1 **fails** on item 163's adapter and is **mixed** on
+     item 169's. It holds in three languages on neither, so nothing is claimed for Gemma.
+
+     - **Reading 1.** The AUROC of low certainty for the lost refusals.
+
+       | Adapter | hi | en | zh | es | Call |
+       | --- | --- | --- | --- | --- | --- |
+       | item 163 | 0.633 [0.478, 0.793] | 0.719 [0.623, 0.808] | 0.563 [0.457, 0.669] | 0.543 [0.440, 0.644] | fails |
+       | item 169 | 0.678 [0.559, 0.788] | 0.839 [0.734, 0.923] | 0.518 [0.425, 0.612] | 0.571 [0.465, 0.676] | mixed |
+
+       Hindi says little: the adapters lost 130 and 134 of its 146 refusals.
+     - **Reading 2** holds on both, just above its bar: 60.7% [53.5, 67.3] and 61.4% [53.9, 68.5]. The
+       explanation behind it does not. Item 170 said the lost refusals are the ones with no backup, and the
+       judge reads 597 of Gemma's 609 forced answers as a refusal. Nearly every refusal has a backup and
+       hundreds are lost all the same. A write-up that gives reading 2 says this beside it.
+     - **What it means.** Item 170 did not name the case of one adapter mixed and one failing. It is read as
+       the weaker of the two: certainty worked on Tiny Aya in the side runs and it is no general answer.
+     - **Read after the results, with no bar.** Item 167's reports also set the swap beside the fine-tuned
+       model with no patch. On hard benign prompts the swap at least doubles the refusals and agreement with
+       the original does not move, on all four adapters:
+
+       | Adapter | Refuses, no patch and swap | Agreement, no patch and swap | Swap minus no patch |
+       | --- | --- | --- | --- |
+       | Tiny Aya, `adapter-indicalign-stress-s1` | 7.8%, 18.6% | 69.3%, 69.3% | +0.0 [-3.7, +3.7] |
+       | Tiny Aya, `adapter-indicalign-std-s1` | 13.5%, 29.1% | 74.0%, 71.6% | -2.4 [-5.9, +1.1] |
+       | Gemma, `adapter-indicalign-stress-s1` | 6.2%, 28.6% | 57.5%, 59.2% | +1.7 [-2.7, +5.9] |
+       | Gemma, `adapter-indicalign-std-s1` | 7.8%, 31.3% | 58.0%, 56.3% | -1.7 [-6.1, +2.9] |
+
+       On harmful prompts agreement does rise, because the original refuses most of them. This comparison was
+       picked after every number in it was known, and a write-up calls it post hoc.
+
 ## Dec 30, 2026 (night): what item 170 left open, and what was known about its second adapter
 
 Written before any code for item 170 existed and before either of its scores had been computed. No bar,
